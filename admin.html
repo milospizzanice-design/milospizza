@@ -1243,6 +1243,8 @@ var SKEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6I
       <div id="sal-restos-sec-list" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px"></div>
     </div>
     <div class="fr"><label class="fl2">Heures contrat / semaine</label><input type="number" class="fi" id="saheures" step="0.5" min="0" placeholder="Ex: 16.5"></div>
+    <div class="fr"><label class="fl2">Taux horaire brut (&#8364;)</label><input type="number" class="fi" id="sataux" step="0.001" min="0" placeholder="Sur le bulletin de paie"></div>
+    <div class="fr"><label class="fl2">Coefficient de charges patronales</label><input type="number" class="fi" id="sacoef" step="0.001" min="1" placeholder="(brut + charges patronales) &#247; brut, ex : 1.10"></div>
     <div class="fr"><label class="fl2">Date d'entr&#233;e en poste</label><input type="date" class="fi" id="sadebut"></div>
     <div class="fr"><label class="fl2">Email (pour validation des heures)</label><input type="email" class="fi" id="samail" placeholder="salarie@email.com"></div>
     <div class="fr">
@@ -5212,7 +5214,7 @@ async function renderPlanningComptageList(){
   }
 }
 
-async function openAddSal(){curSal=null;tmpSalPlanningType=[];ptEtat('');var hf=document.getElementById('saheures');if(hf)hf.value='';var df=document.getElementById('sadebut');if(df)df.value='';var mf=document.getElementById('samail');if(mf)mf.value='';document.getElementById('msat').textContent='Nouveau salarié';document.getElementById('sap').value='';document.getElementById('san').value='';await ensureRolesDataLoaded();renderSalPostesList(null);renderSalRolesList(null);renderSalComptageCatsOverrides(null);renderSalRestosSecList(null);renderSalDiagnosticSelectors(null);renderPlanningType(null);document.getElementById('sapin').value='';var bu2=document.getElementById('sal-badge-uid');if(bu2)bu2.value='';
+async function openAddSal(){curSal=null;tmpSalPlanningType=[];ptEtat('');var hf=document.getElementById('saheures');if(hf)hf.value='';var tf=document.getElementById('sataux');if(tf)tf.value='';var cf=document.getElementById('sacoef');if(cf)cf.value='';var df=document.getElementById('sadebut');if(df)df.value='';var mf=document.getElementById('samail');if(mf)mf.value='';document.getElementById('msat').textContent='Nouveau salarié';document.getElementById('sap').value='';document.getElementById('san').value='';await ensureRolesDataLoaded();renderSalPostesList(null);renderSalRolesList(null);renderSalComptageCatsOverrides(null);renderSalRestosSecList(null);renderSalDiagnosticSelectors(null);renderPlanningType(null);document.getElementById('sapin').value='';var bu2=document.getElementById('sal-badge-uid');if(bu2)bu2.value='';
   var azone=document.getElementById('msa-archive-zone');if(azone)azone.style.display='none';
   salSectionsInit();openM('msa');}
 
@@ -5771,6 +5773,8 @@ async function openEditSal(id){
   document.getElementById('san').value=em.nom;
   document.getElementById('sar').value=em.restaurant_id;
   document.getElementById('saheures').value=em.heures_contrat||'';
+  var stx=document.getElementById('sataux');if(stx)stx.value=em.taux_horaire||'';
+  var scf=document.getElementById('sacoef');if(scf)scf.value=em.coef_charges||'';
   document.getElementById('sadebut').value=em.date_debut||'';
   document.getElementById('samail').value=em.email||'';
   document.getElementById('sapin').value='';
@@ -5802,7 +5806,7 @@ async function saveSal(){
     var mail=document.getElementById('samail').value||null;
     var badgeUid=(document.getElementById('sal-badge-uid')||{}).value;badgeUid=badgeUid?badgeUid.replace(/^\s*BADGE\s*:\s*/i,'').trim()||null:null;
   var pinAut=(document.getElementById('sa-pin-autorise')||{}).checked||false;
-  var upd={prenom:p,nom:n,restaurant_id:resto,secteur:deduceSecteur(curSal),heures_contrat:hc,date_debut:dd,email:mail,roles:tmpSalRoles,comptage_cats_add:tmpSalComptageCatsAdd,comptage_cats_remove:tmpSalComptageCatsRemove,comptage_ingredients_include:[],comptage_ingredients_exclude:[],planning_type:tmpSalPlanningType,restaurants_secondaires:tmpSalRestosSec.filter(function(r){return r!==resto;}),badge_uid:badgeUid,pin_autorise:pinAut};
+  var upd={prenom:p,nom:n,restaurant_id:resto,secteur:deduceSecteur(curSal),heures_contrat:hc,taux_horaire:parseFloat((document.getElementById('sataux')||{}).value)||null,coef_charges:parseFloat((document.getElementById('sacoef')||{}).value)||null,date_debut:dd,email:mail,roles:tmpSalRoles,comptage_cats_add:tmpSalComptageCatsAdd,comptage_cats_remove:tmpSalComptageCatsRemove,comptage_ingredients_include:[],comptage_ingredients_exclude:[],planning_type:tmpSalPlanningType,restaurants_secondaires:tmpSalRestosSec.filter(function(r){return r!==resto;}),badge_uid:badgeUid,pin_autorise:pinAut};
     var r1=await db.from('employees').update(upd).eq('id',curSal).select('id');
     if(r1&&r1.error){
       // Repli tolérant : si une colonne optionnelle (comptage_ingredients_include/exclude, planning_type)
@@ -5811,7 +5815,7 @@ async function saveSal(){
       // désigne réellement — avant ce correctif, les 3 champs étaient retirés en bloc dès qu'une erreur
       // survenait, quelle qu'elle soit : un problème sans rapport pouvait faire disparaître silencieusement
       // le planning par défaut de la sauvegarde.
-      var missingCols1=['comptage_ingredients_include','comptage_ingredients_exclude','planning_type'].filter(function(col){return (r1.error.message||'').indexOf(col)!==-1;});
+      var missingCols1=['comptage_ingredients_include','comptage_ingredients_exclude','planning_type','coef_charges'].filter(function(col){return (r1.error.message||'').indexOf(col)!==-1;});
       if(!missingCols1.length){alert('Erreur : '+r1.error.message);return;}
       missingCols1.forEach(function(col){delete upd[col];});
       var r1b=await db.from('employees').update(upd).eq('id',curSal);
@@ -5831,10 +5835,10 @@ async function saveSal(){
     var mail2=document.getElementById('samail').value||null;
     var badgeUid2=(document.getElementById('sal-badge-uid')||{}).value;badgeUid2=badgeUid2?badgeUid2.replace(/^\s*BADGE\s*:\s*/i,'').trim()||null:null;
   var pinAut2=(document.getElementById('sa-pin-autorise')||{}).checked||false;
-  var insPayload={prenom:p,nom:n,restaurant_id:resto,actif:true,secteur:newSec,heures_contrat:hc2,date_debut:dd2,email:mail2,roles:tmpSalRoles,comptage_cats_add:tmpSalComptageCatsAdd,comptage_cats_remove:tmpSalComptageCatsRemove,comptage_ingredients_include:[],comptage_ingredients_exclude:[],planning_type:tmpSalPlanningType,restaurants_secondaires:tmpSalRestosSec.filter(function(r){return r!==resto;}),badge_uid:badgeUid2,pin_autorise:pinAut2};
+  var insPayload={prenom:p,nom:n,restaurant_id:resto,actif:true,secteur:newSec,heures_contrat:hc2,taux_horaire:parseFloat((document.getElementById('sataux')||{}).value)||null,coef_charges:parseFloat((document.getElementById('sacoef')||{}).value)||null,date_debut:dd2,email:mail2,roles:tmpSalRoles,comptage_cats_add:tmpSalComptageCatsAdd,comptage_cats_remove:tmpSalComptageCatsRemove,comptage_ingredients_include:[],comptage_ingredients_exclude:[],planning_type:tmpSalPlanningType,restaurants_secondaires:tmpSalRestosSec.filter(function(r){return r!==resto;}),badge_uid:badgeUid2,pin_autorise:pinAut2};
   var insR=await db.from('employees').insert(insPayload).select();
   if(insR&&insR.error){
-    var missingCols2=['comptage_ingredients_include','comptage_ingredients_exclude','planning_type'].filter(function(col){return (insR.error.message||'').indexOf(col)!==-1;});
+    var missingCols2=['comptage_ingredients_include','comptage_ingredients_exclude','planning_type','coef_charges'].filter(function(col){return (insR.error.message||'').indexOf(col)!==-1;});
     if(!missingCols2.length){alert('Erreur : '+insR.error.message);return;}
     missingCols2.forEach(function(col){delete insPayload[col];});
     insR=await db.from('employees').insert(insPayload).select();

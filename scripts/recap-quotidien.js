@@ -15,7 +15,10 @@
 //
 // Réglages facultatifs dans app_config, clé « recap_quotidien » (JSON) :
 //   {"magasins":{"<restaurant_id>":<store_id Hiboutik>}, "plateformes":{"motif":"uber|deliveroo","commission":0.30},
-//    "coef_charges":1.45, "duree_max_jour_h":10, "duree_max_semaine_h":48}
+//    "coef_charges":1.45, "majoration_conges_payes":0.10, "duree_max_jour_h":10, "duree_max_semaine_h":48}
+//   « coef_charges » sert pour les salariés dont la fiche n'a pas son propre coefficient (colonne employees.coef_charges,
+//   = (brut + charges patronales) ÷ brut, lu sur le bulletin). « majoration_conges_payes » ajoute le coût des congés
+//   payés acquis pendant les heures travaillées (10 % par défaut, 0 pour ne pas en tenir compte).
 //   Sans « magasins », les magasins Hiboutik sont rapprochés des restaurants par leur nom.
 // Coûts des fiches : app_config « couts_fiches » ({restaurant_id: {code fiche: {cout, emb, incomplet}}}), publiés par
 // l'admin à chaque ouverture de Recettes (même calcul que l'écran).
@@ -170,6 +173,7 @@ async function main() {
   const commission = num((reglages.plateformes || {}).commission) ?? 0.30;
   const motifPlateforme = new RegExp((reglages.plateformes || {}).motif || 'uber|deliveroo', 'i');
   const coefCharges = num(reglages.coef_charges) ?? 1;
+  const majCP = num(reglages.majoration_conges_payes) ?? 0.10;
   const maxJourH = num(reglages.duree_max_jour_h) ?? 10;
   const maxSemaineH = num(reglages.duree_max_semaine_h) ?? 48;
   const enseigne = (await config('enseigne_nom')) || '';
@@ -240,7 +244,11 @@ async function main() {
 
   // ── RH ──────────────────────────────────────────────────────────────────────────────────────────────────
   console.log('Récap : pointages et absences');
-  const emps = (await sb('employees', 'select=id,prenom,nom,restaurant_id,actif,archive,date_fin,taux_horaire,heures_contrat')) || [];
+  // coef_charges (coefficient propre à chaque salarié) est une colonne récente : si la base ne l'a pas encore, on relit sans.
+  const champsEmp = 'id,prenom,nom,restaurant_id,actif,archive,date_fin,taux_horaire,heures_contrat';
+  let emps;
+  try { emps = (await sb('employees', `select=${champsEmp},coef_charges`)) || []; }
+  catch (e) { emps = (await sb('employees', `select=${champsEmp}`)) || []; }
   const nomEmp = (id) => { const e = emps.find((x) => String(x.id) === String(id)); return e ? `${e.prenom || ''} ${e.nom || ''}`.trim() : `#${id}`; };
   const lundi = plusJours(J, -((J.getDay() + 6) % 7));
   const bornes = RG.bizPeriodeBornes(cle(lundi), kJ);
@@ -259,12 +267,13 @@ async function main() {
   app.shifts.forEach((s) => { semaine[s.employee_id] = (semaine[s.employee_id] || 0) + s.mins; });
   const oublis = app.sansSortie.concat(app.sansEntree).concat(app.enCours).filter((e) => RG.bizDateKey(e.timestamp) === kJ);
 
-  // Masse salariale de la veille (heures pointées × taux horaire × coefficient de charges).
+  // Masse salariale de la veille : heures pointées × taux horaire × (1 + congés payés) × coefficient de charges du
+  // salarié (à défaut, celui des réglages).
   const masse = {}; let sansTaux = 0;
   Object.values(parEmp).forEach((p) => {
     const e = emps.find((x) => String(x.id) === String(p.id));
     const t = e && num(e.taux_horaire);
-    if (t > 0) masse[p.resto] = (masse[p.resto] || 0) + (p.mins / 60) * t * coefCharges; else sansTaux++;
+    if (t > 0) masse[p.resto] = (masse[p.resto] || 0) + (p.mins / 60) * t * (1 + majCP) * (num(e.coef_charges) > 0 ? num(e.coef_charges) : coefCharges); else sansTaux++;
   });
 
   const absences = (await sb('absences', `select=employee_id,type,date_debut,date_fin&date_debut=lte.${kJ}&date_fin=gte.${kJ}`)) || [];
@@ -340,7 +349,7 @@ async function main() {
     .concat(demAco.map((d) => `Acompte — ${esc(nomEmp(d.employee_id))} : ${eur(num(d.montant))} souhaité le ${frDate(d.date_souhaitee)}`)));
 
   if (diagnostics.size) html += `<p style="margin:20px 0 0;padding:8px 10px;background:#fff6e5;color:#8a5300;font-size:12px"><b>À régler :</b><br>${[...diagnostics].map(esc).join('<br>')}</p>`;
-  html += `<p style="margin:20px 0 0;color:#999;font-size:11px">N-1 = même jour de semaine il y a 52 semaines. CA d'après la caisse (ventes clôturées). Marge sur les produits rattachés à une fiche recette, HT estimé à 10 %. Masse salariale = heures pointées × taux horaire${coefCharges !== 1 ? ' × ' + coefCharges : ''}.</p></div>`;
+  html += `<p style="margin:20px 0 0;color:#999;font-size:11px">N-1 = même jour de semaine il y a 52 semaines. CA d'après la caisse (ventes clôturées). Marge sur les produits rattachés à une fiche recette, HT estimé à 10 %. Masse salariale = heures pointées × taux horaire${majCP ? ' × ' + String(1 + majCP).replace('.', ',') + ' (congés payés)' : ''} × coefficient de charges de chaque salarié${coefCharges !== 1 ? ' (à défaut ' + String(coefCharges).replace('.', ',') + ')' : ''}.</p></div>`;
 
   const sujet = `${enseigne ? enseigne + ' — ' : ''}Récap du ${libDate(J)} : ${eur(tot.ca)} (${(() => { const e = evol(tot.ca, tot.caN1); return e == null ? 'N-1 n.c.' : (e >= 0 ? '+' : '') + pct(e) + ' vs N-1'; })()})`;
   console.log(`Récap : mail prêt (${appelsHiboutik} appels Hiboutik)`);
