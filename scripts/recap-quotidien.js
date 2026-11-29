@@ -87,6 +87,7 @@ const cle = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate(
 const depuisCle = (k) => { const [y, m, j] = k.split('-').map(Number); return new Date(y, m - 1, j, 12); };
 const plusJours = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+const frDate = (k) => { const m = String(k || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : (k || '—'); };
 const libDate = (d) => `${JOURS[d.getDay()]} ${d.getDate()}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
 
 // ── Mise en forme ────────────────────────────────────────────────────────────────────────────────────────
@@ -156,7 +157,11 @@ async function main() {
   // Veille = journée métier qui vient de se terminer (lancement à 1 h : la journée en cours est encore la veille).
   const dateDemandee = argVal('--date') || env.DATE_RECAP || '';
   if (dateDemandee && !/^\d{4}-\d{2}-\d{2}$/.test(dateDemandee)) throw new Error('Date invalide (format AAAA-MM-JJ)');
-  const J = dateDemandee ? depuisCle(dateDemandee) : depuisCle(RG.bizDateKey(new Date(Date.now() - 2 * 3600e3)));
+  // Journée récapitulée = dernière journée métier TERMINÉE. Avant 7 h (lancement de 1 h), la journée métier en cours est
+  // encore la veille ; après 7 h (lancement à la main dans la journée), c'est la journée d'avant la journée en cours.
+  const maintenant = new Date();
+  const jourEnCours = depuisCle(RG.bizDateKey(maintenant));
+  const J = dateDemandee ? depuisCle(dateDemandee) : (maintenant.getHours() < RG.HEURE_DEBUT_JOURNEE ? jourEnCours : plusJours(jourEnCours, -1));
   const kJ = cle(J);
   const J1 = plusJours(J, -364); // même jour de semaine, l'an dernier
   console.log('Récap : chargement des réglages et de la base');
@@ -168,6 +173,8 @@ async function main() {
   const maxJourH = num(reglages.duree_max_jour_h) ?? 10;
   const maxSemaineH = num(reglages.duree_max_semaine_h) ?? 48;
   const enseigne = (await config('enseigne_nom')) || '';
+  try { const m = await config(RG.MOTIFS_CLE); const l = m && (Array.isArray(m.liste) ? m.liste : (Array.isArray(m) ? m : null)); if (l && l.length) RG.MOTIFS = RG.normaliserMotifs(l); } catch (e) {}
+  const motif = (code) => { try { return RG.nomMotif(code); } catch (e) { return code || 'absence'; } };
 
   const restos = ((await sb('restaurants', 'select=id,nom,label,actif,ordre&order=ordre')) || []).filter((r) => r.actif !== false);
   const nomResto = (id) => { const r = restos.find((x) => x.id === id); return r ? (r.nom || r.label || r.id) : (id || '—'); };
@@ -315,7 +322,7 @@ async function main() {
   html += totMasse > 0
     ? table(`<tr><th ${thg}>Restaurant</th><th ${th}>Masse salariale</th><th ${th}>Ratio / CA HT</th></tr>`,
       Object.entries(masse).map(([r, m]) => { const b = business.find((x) => x.restoId === r); const caHt = b ? (b.jour.htConnu ? b.jour.ht : b.jour.ca / 1.1) : null; return `<tr><td ${tdg}>${esc(nomResto(r))}</td><td ${td}>${eur(m)}</td><td ${td}>${caHt ? pct(m / caHt) : '—'}</td></tr>`; }))
-    : '';
+    : (Object.keys(parEmp).length ? '' : '<p style="color:#555">Aucune heure pointée.</p>');
   if (sansTaux) html += `<p style="color:#b35c00;margin:0 0 8px">${sansTaux} salarié(s) ayant travaillé n'ont pas de taux horaire dans leur fiche : masse salariale ${totMasse > 0 ? 'incomplète' : 'non calculable'}.</p>`;
 
   html += `<h3 style="margin:22px 0 4px">RH — présences de la veille</h3>`;
@@ -328,9 +335,9 @@ async function main() {
   const liste = (titre, items) => items.length ? `<p style="margin:10px 0 2px"><b>${titre}</b></p><ul style="margin:0 0 8px;padding-left:20px">${items.map((i) => `<li>${i}</li>`).join('')}</ul>` : '';
   html += liste('Pointages à vérifier', oublis.map((e) => `${esc(nomEmp(e.employee_id))} : ${e.type === 'entree' ? 'entrée' : 'sortie'} à ${RG.heureCourte(e.timestamp)} sans ${e.type === 'entree' ? 'sortie' : 'entrée'}`));
   html += liste('Heures sup. et alertes de durée', alertes.map(esc));
-  html += liste('Absences', absences.map((a) => `${esc(nomEmp(a.employee_id))} : ${esc(a.type || 'absence')} (${a.date_debut} → ${a.date_fin})`).concat(absPlan.map((a) => `${esc(nomEmp(a.employee_id))} : ${esc(a.code)} (planning)`)));
-  html += liste('Demandes en attente', demAbs.map((d) => `Absence — ${esc(nomEmp(d.employee_id))} : ${esc(d.type || '')} du ${d.date_debut} au ${d.date_fin} (demandée le ${String(d.created_at).slice(0, 10)})`)
-    .concat(demAco.map((d) => `Acompte — ${esc(nomEmp(d.employee_id))} : ${eur(num(d.montant))} souhaité le ${d.date_souhaitee || '—'}`)));
+  html += liste('Absences', absences.map((a) => `${esc(nomEmp(a.employee_id))} : ${esc(motif(a.type))} (${frDate(a.date_debut)} → ${frDate(a.date_fin)})`).concat(absPlan.map((a) => `${esc(nomEmp(a.employee_id))} : ${esc(motif(a.code))} (planning)`)));
+  html += liste('Demandes en attente', demAbs.map((d) => `Absence — ${esc(nomEmp(d.employee_id))} : ${esc(motif(d.type))} du ${frDate(d.date_debut)} au ${frDate(d.date_fin)} (demandée le ${frDate(String(d.created_at).slice(0, 10))})`)
+    .concat(demAco.map((d) => `Acompte — ${esc(nomEmp(d.employee_id))} : ${eur(num(d.montant))} souhaité le ${frDate(d.date_souhaitee)}`)));
 
   if (diagnostics.size) html += `<p style="margin:20px 0 0;padding:8px 10px;background:#fff6e5;color:#8a5300;font-size:12px"><b>À régler :</b><br>${[...diagnostics].map(esc).join('<br>')}</p>`;
   html += `<p style="margin:20px 0 0;color:#999;font-size:11px">N-1 = même jour de semaine il y a 52 semaines. CA d'après la caisse (ventes clôturées). Marge sur les produits rattachés à une fiche recette, HT estimé à 10 %. Masse salariale = heures pointées × taux horaire${coefCharges !== 1 ? ' × ' + coefCharges : ''}.</p></div>`;
