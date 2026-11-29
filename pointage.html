@@ -190,7 +190,15 @@ body{background:var(--cr);display:flex;align-items:center;justify-content:center
   <div class="clock" id="clock">--:--</div>
   <div class="datef" id="datef"></div>
   <div class="panel">
-    <div class="screen on" id="s-idle">
+    <div class="screen" id="s-appareil">
+      <div class="panel-title" style="font-size:15px;color:#fff;margin-bottom:6px">&#128274; Connexion de cet appareil</div>
+      <div style="color:rgba(255,255,255,.85);font-size:12px;margin-bottom:14px;line-height:1.45">&Agrave; faire <b>une seule fois</b> par un responsable, avec l'identifiant de l'appareil. Ensuite, les salari&eacute;s badgent comme d'habitude.</div>
+      <div class="af"><label class="albl">Identifiant (e-mail)</label><input type="email" id="app-email" class="ainp" autocomplete="username" autocapitalize="off"></div>
+      <div class="af"><label class="albl">Mot de passe</label><input type="password" id="app-pw" class="ainp" autocomplete="current-password" onkeydown="if(event.key==='Enter')connecterAppareil()"></div>
+      <div id="app-err" style="color:#FCA5A5;font-size:12px;min-height:16px;margin-bottom:6px"></div>
+      <button id="app-btn" onclick="connecterAppareil()" style="width:100%;background:#fff;color:var(--bx);border:none;border-radius:12px;padding:14px;font-size:15px;font-weight:700;cursor:pointer">Connecter l'appareil</button>
+    </div>
+    <div class="screen" id="s-idle">
       <button id="pin-retour-badge" onclick="retourBadge()" style="position:absolute;top:16px;left:16px;background:transparent;border:none;color:rgba(255,255,255,.85);font-size:13px;cursor:pointer;display:none">&#8592; Retour au badge</button>
       <div class="pl">Entrez votre code PIN</div>
       <div class="pd"><div id="d0"></div><div id="d1"></div><div id="d2"></div><div id="d3"></div></div>
@@ -560,7 +568,9 @@ body{background:var(--cr);display:flex;align-items:center;justify-content:center
 var RESTAURANT_ID=null;
 var SURL='https://kkfccfipmxnsiohjxfdy.supabase.co';
 var SKEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtrZmNjZmlwbXhuc2lvaGp4ZmR5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODEyNjgwNjcsImV4cCI6MjA5Njg0NDA2N30.cMp5VhkkzSN6i04fJD1B6zVuDfMOHo8GfD91_Q6Rk-U';
-var db=supabase.createClient(SURL,SKEY);
+// 29/11/2026 : connexion propre à la tablette (clé de stockage dédiée) : se connecter ou se déconnecter de l'admin sur le
+// même appareil ne touche pas à la connexion de la tablette.
+var db=supabase.createClient(SURL,SKEY,{auth:{storageKey:'rg-tablette-auth',persistSession:true,autoRefreshToken:true}});
 // Logique métier partagée avec admin.html (restoglobal-commun.js) : une seule copie de chaque règle.
 if(!window.RG){alert('Fichier restoglobal-commun.js introuvable : il doit être mis en ligne à côté de pointage.html. Les commandes et comptages ne fonctionneront pas correctement sans lui.');}
 var _RG=window.RG||{};
@@ -585,9 +595,7 @@ function chargerEtablissements(forcer){
   });
   return etablissementsCharges;
 }
-chargerEtablissements();
-RG.chargerEnseigne(db).then(function(){RG.appliquerEnseigne('Pointage');});
-RG.chargerMotifsAbsence(db); // motifs d'absence communs (Admin › Réglages)
+// Chargements de départ : seulement une fois l'appareil connecté (function demarrerTablette, plus bas).
 async function proceedLoginWithRestaurantChoice(){
   await chargerEtablissements(); // le menu (bouton Labo, regroupements) en a besoin
   var restos=[emp.restaurant_id].concat(Array.isArray(emp.restaurants_secondaires)?emp.restaurants_secondaires:[]).filter(Boolean);
@@ -1193,6 +1201,7 @@ async function menuPointer(){
   // 23/10/2026 : select('*') (et non une liste de colonnes) et erreur AFFICHÉE. Du 17 au 23/10, la colonne « remplace »
   // demandée ici n'existait pas en base : la lecture échouait en silence, la tablette croyait chaque fois que le
   // salarié n'était pas en service et n'enregistrait que des ENTRÉES. Plus jamais de supposition en cas d'échec.
+  if(!(await sessionAppareil())){badgeErreurLecture({message:'appareil non connecté'});return;}
   await RG.chargerAnnulations(db); // badges annulés par un responsable (double appui…) : ignorés
   var lr=await db.from('time_entries').select('*').eq('employee_id',emp.id).order('timestamp',{ascending:false}).limit(10);
   if(lr.error){badgeErreurLecture(lr.error);return;}
@@ -3865,12 +3874,50 @@ async function loadDelaiBadge(){
     if(r.data&&r.data.value)DELAI_MIN_BADGE=parseInt(r.data.value)||60;
   }catch(e){}
 }
-loadDelaiBadge();
-// Charger le mode d'authentification et afficher l'écran adapté
-// Badge par défaut. Le scan démarre au clic sur 'Démarrer' (geste requis par Chrome Android).
-loadPinEmployes();
-startIdleScreen();
+// ── CONNEXION DE L'APPAREIL (28/10/2026, mise en ligne le 29/11/2026) ─────────────────────────────────────
+// La base n'accepte que les appareils connectés. Un responsable connecte la tablette UNE fois avec le compte de
+// l'appareil (créé dans Supabase › Authentication) ; la connexion est gardée sur l'appareil et renouvelée toute
+// seule. Les salariés ne voient aucune différence (badge / code comme avant).
+var tabletteDemarree=false;
+async function sessionAppareil(){
+  try{var r=await db.auth.getSession();return (r&&r.data&&r.data.session)||null;}catch(e){return null;}
+}
+async function verifierAppareil(){
+  if(await sessionAppareil()){demarrerTablette();return;}
+  ss('appareil');
+}
+function demarrerTablette(){
+  if(tabletteDemarree)return;
+  tabletteDemarree=true;
+  chargerEtablissements();
+  RG.chargerEnseigne(db).then(function(){RG.appliquerEnseigne('Pointage');});
+  RG.chargerMotifsAbsence(db); // motifs d'absence communs (Admin › Réglages)
+  loadDelaiBadge();
+  // Badge par défaut. Le scan démarre au clic sur 'Démarrer' (geste requis par Chrome Android).
+  loadPinEmployes();
+  startIdleScreen();
+}
+async function connecterAppareil(){
+  var email=(document.getElementById('app-email').value||'').trim();
+  var pw=document.getElementById('app-pw').value||'';
+  var err=document.getElementById('app-err'),btn=document.getElementById('app-btn');
+  if(!email||!pw){err.textContent='Identifiant et mot de passe requis.';return;}
+  err.textContent='';btn.disabled=true;btn.textContent='Connexion\u2026';
+  try{
+    var r=await db.auth.signInWithPassword({email:email,password:pw});
+    if(r.error){err.textContent='Identifiant ou mot de passe incorrect.';return;}
+    document.getElementById('app-pw').value='';
+    demarrerTablette();
+  }catch(e){err.textContent='Connexion impossible, v\u00e9rifiez Internet et r\u00e9essayez.';}
+  finally{btn.disabled=false;btn.textContent='Connecter l\u0027appareil';}
+}
+// Connexion perdue (mot de passe changé, appareil retiré dans Supabase…) : retour à l'écran de connexion.
+db.auth.onAuthStateChange(function(evt,session){
+  if(evt==='SIGNED_OUT'||(!session&&evt!=='INITIAL_SESSION')){tabletteDemarree=false;emp=null;ss('appareil');}
+});
+verifierAppareil();
 async function badge(){
+  if(!(await sessionAppareil())){badgeErreurLecture({message:'appareil non connecté'});return;}
   await loadDelaiBadge();
   // Correctif du 17/10/2026 : on ignore les pointages corrigés (remplace) et on raisonne en journée métier
   // (7h → 7h, RG.bizDateKey) — avant, une sortie badgée après minuit était enregistrée comme une ENTRÉE.
