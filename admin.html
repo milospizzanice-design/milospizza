@@ -9358,6 +9358,7 @@ async function loadRecettesModule(){
       else if(reglesRes&&reglesRes.error)console.warn('ingredient_regles_commande indisponible (migration SQL pas encore exécutée ?)',reglesRes.error);
     }catch(e){console.warn('ingredient_regles_commande indisponible (migration SQL pas encore exécutée ?)',e);}
     renderRecettesList();
+    publierCoutsFiches(resto); // 29/11/2026 : coûts des fiches pour le mail quotidien (sans attendre, sans bloquer l'écran)
     renderIngredientsList();
     renderCoutsList();
   }catch(e){
@@ -10771,6 +10772,31 @@ window.RG_RECETTES={
     openM('mlierfiche');
   }
 };
+
+// 29/11/2026 : publie le coût matière de chaque fiche (même calcul que l'écran, coutRecette + emballage) dans
+// app_config, clé « couts_fiches » = {restaurant_id: {code fiche: {cout, emb, incomplet}}, maj}. Le mail quotidien
+// (scripts/recap-quotidien.js) s'en sert pour la marge : une seule règle de calcul, celle de l'admin. Les compositions
+// d'ingrédients dépendant du restaurant, les coûts sont rangés par restaurant. N'écrit que si quelque chose a changé.
+async function publierCoutsFiches(resto){
+  try{
+    if(!resto||!rctProduitsVendus||!rctProduitsVendus.length)return;
+    var couts={};
+    rctProduitsVendus.forEach(function(p){
+      if(p.actif===false||!(rctRecettes[p.code]||[]).length)return;
+      var c=coutRecette(p.code);
+      if(c.total==null)return;
+      var e=coutEmballageFiche(p);
+      couts[p.code]={cout:Math.round(c.total*10000)/10000,emb:Math.round((e.cout||0)*10000)/10000,incomplet:!!(c.warnings&&c.warnings.length)};
+    });
+    var r=await db.from('app_config').select('value').eq('key','couts_fiches').maybeSingle();
+    var actuel={};
+    if(r&&r.data&&r.data.value){try{actuel=typeof r.data.value==='string'?JSON.parse(r.data.value):r.data.value;}catch(e){actuel={};}}
+    if(JSON.stringify(actuel[resto]||{})===JSON.stringify(couts))return;
+    actuel[resto]=couts;actuel.maj=new Date().toISOString();
+    var w=await db.from('app_config').upsert({key:'couts_fiches',value:JSON.stringify(actuel)},{onConflict:'key'});
+    if(w&&w.error)console.warn('publierCoutsFiches',w.error);
+  }catch(e){console.warn('publierCoutsFiches',e);}
+}
 
 // ── Nouveau produit vendu manuel ────────────────────────────────────────────
 function openNewProduitVenduModal(){

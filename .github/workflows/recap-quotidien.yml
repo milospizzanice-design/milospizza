@@ -1,0 +1,41 @@
+name: Récap quotidien RH + business
+# Chaque nuit à 0 h UTC = 1 h à Paris en hiver (2 h en été). GitHub peut retarder le lancement de quelques minutes.
+# Lancement à la main : onglet Actions › « Récap quotidien RH + business » › Run workflow.
+# Dépôt public : le script n'écrit aucun chiffre dans le journal (voir scripts/recap-quotidien.js).
+on:
+  schedule:
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "Journée à récapituler (AAAA-MM-JJ), vide = la veille"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  recap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-save --no-audit --no-fund nodemailer@6
+      - run: node scripts/recap-quotidien.js
+        env:
+          TZ: Europe/Paris
+          DATE_RECAP: ${{ github.event.inputs.date }}
+          HIBOUTIK_ACCOUNT: ${{ secrets.HIBOUTIK_ACCOUNT }}
+          HIBOUTIK_LOGIN: ${{ secrets.HIBOUTIK_LOGIN }}
+          HIBOUTIK_API_KEY: ${{ secrets.HIBOUTIK_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
