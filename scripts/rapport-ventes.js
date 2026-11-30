@@ -24,7 +24,7 @@ const nomLisible = (s) => {
 };
 
 const FAMILLES_DEFAUT = [
-  ['supplements', 'suppl|touche gourmande|\\bextra\\b'],
+  ['supplements', 'suppl|touche gourmande|\\bextra\\b|\\boptions?\\b'],
   ['formules', 'formule|menu enfant|\\bmidi\\b'],
   ['desserts', 'dessert|douceur|glace|tiramis|brulee|cookie|chausson|haagen|\\bben\\b|mousse|panna|gourmand'],
   ['boissons', 'boisson|soft|alcool|biere|\\bvins?\\b|cocktail|\\bchaud|\\bcafe\\b|expresso|cappuccino|capuccino|noisette|deca|\\bthe\\b|\\beaux?\\b|coca|perrier|pellegrino|vittel|ice tea|fuze|orangina|sprite|\\bjus\\b|limonade|prosecco|champagne|moretti|heineken|corona|monaco|spritz|ricard|\\bgin\\b|vodka|rhum|whisk|glenfiddich|jack|limoncello|amaretto|martini|sirop|lambrusco|valpolicella|chardonnay|bastide|bailli|estandon|ecume|cotes? du rhone|fut\\b|diplomatico|liqueur'],
@@ -85,6 +85,7 @@ function journee(ventes, plateformesJour, ctx) {
     const fiche = (l.code && ctx.ficheParCode(l.code)) || ctx.fichePourNom(l.nom);
     const fam = famille(ctx.regles, l.categorie || (fiche && fiche.categorie), l.nom);
     const qte = num(l.qte) || 0; const ca = num(l.ca) || 0;
+    if (fam === 'supplements' && !(ca > 0)) return; // option gratuite (choix d'une formule, d'une base…) : pas un supplément vendu
     j.caArticles += ca;
     if (fam === 'supplements') {
       const k = nomLisible(l.nom); const s = j.supplements[k] || (j.supplements[k] = { qte: 0, ca: 0 }); s.qte += qte; s.ca += ca;
@@ -104,6 +105,10 @@ function journee(ventes, plateformesJour, ctx) {
       const k = nomLisible(o.nom); const s = j.supplements[k] || (j.supplements[k] = { qte: 0, ca: 0 });
       s.qte += qte || 1; s.ca += num(o.prix) * (qte || 1);
       j.familles.supplements = (j.familles.supplements || 0) + (qte || 1);
+      // coût matière du supplément : fiche du même nom (ex. « Ajoutez une touche gourmande › Mozzarella »)
+      const fo = ctx.fichePourNom(o.nom); const co = fo ? ctx.coutFiche(fo.code) : null;
+      j.caArticles += num(o.prix) * (qte || 1);
+      if (co != null) { j.coutMatiere += co * (qte || 1); j.caCouvert += num(o.prix) * (qte || 1); }
     });
   };
 
