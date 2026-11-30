@@ -6651,17 +6651,27 @@ function printFusionner(cfg, lst) {
   });
   return out.map(g => {
     if (!g.membres) return g;
-    if (g.membres.length === 1) return Object.assign({}, g.membres[0], {name: g.nom});
+    // (30/11/2026) une description déjà écrite dans le nom de ligne (ex. « 33cl ») n'est pas répétée
+    const nomSA = printSansAccent(g.nom).replace(/\s+/g, '');
+    const horsNom = d => d && nomSA.indexOf(printSansAccent(d).replace(/\s+/g, '')) < 0;
+    if (g.membres.length === 1) return Object.assign({}, g.membres[0], {name: g.nom, desc: horsNom(g.membres[0].desc) ? g.membres[0].desc : ''});
     const mots = new Set(printSansAccent(g.nom).split(/[^a-z0-9]+/).filter(Boolean));
-    const libelle = m => {
+    // Ce qui distingue les plats : leur contenance quand chacun en a une différente (50cl / 1L), sinon leur nom
+    // sans les mots du nom de ligne (Nutella / Classique)
+    const contenances = g.membres.map(m => String(m.desc || '').trim());
+    const parContenance = contenances.every(d => d && d.length <= 20) && new Set(contenances.map(printSansAccent)).size === contenances.length;
+    const libelle = (m, i) => {
+      if (parContenance) return contenances[i];
       const reste = m.name.split(/\s+/).filter(w => !mots.has(printSansAccent(w).replace(/[^a-z0-9]+/g, ''))).join(' ').replace(/^[\s\-–—:,]+|[\s\-–—:,]+$/g, '');
       const t = reste || m.name;
       return t.charAt(0).toUpperCase() + t.slice(1);
     };
-    const descs = [...new Set(g.membres.map(m => m.desc).filter(Boolean))];
+    const descs = parContenance ? [] : [...new Set(g.membres.map(m => m.desc).filter(horsNom))];
     const avecBadge = g.membres.find(m => m.badge) || {};
+    // Tous au même prix (ex. canettes) : un seul prix, sans libellés
+    const memePrix = new Set(g.membres.map(m => String(m.price || '').replace(/\s+/g, ''))).size === 1;
     return {id: g.membres[0].id, name: g.nom, desc: descs.join(' · '),
-            price: g.membres.map(m => (libelle(m) + ' ' + m.price).trim()).join('  ·  '),
+            price: memePrix ? g.membres[0].price : g.membres.map((m, i) => (libelle(m, i) + ' ' + m.price).trim()).join('  ·  '),
             badge: avecBadge.badge || '', badgeV: !!avecBadge.badgeV};
   });
 }
@@ -7012,7 +7022,13 @@ function printEngine() {
   .fl .b-it .d{font-family:var(--fi);font-style:normal;color:var(--texte);font-size:max(7.5pt,calc(9.5pt * var(--s)));line-height:1.3;padding-right:calc(6mm * var(--s))}
   .fl .b-cat .t{font-size:max(12pt,calc(20pt * var(--s)))}
   .b-duo{display:grid;grid-template-columns:1fr 1fr;column-gap:6mm}
-  .b-it .dq{font-family:var(--fi);font-size:max(7pt,calc(8pt * var(--s)));color:var(--brun);margin-left:1.4mm;white-space:nowrap}
+  .b-it .dq{font-family:var(--fi);font-weight:400;font-size:max(7pt,calc(8pt * var(--s)));color:var(--brun);margin-left:1.4mm;white-space:nowrap}
+  .fl .b-court .b-it{padding:calc(.5mm * var(--s)) 0;line-height:1.3}
+  .fl .b-sub{padding:calc(2mm * var(--s)) 0 calc(1mm * var(--s))}
+  .fl .b-court .b-it .n{font-size:max(7pt,calc(8.5pt * var(--s)))}
+  .fl .b-court .b-it .p{font-size:max(8pt,calc(11pt * var(--s)))}
+  .fl .b-court .r{flex-wrap:nowrap}
+  .fl .b-court .dots{min-width:3mm}
   .fl .b-it{padding:calc(1.1mm * var(--s)) 0}
   .fl .b-cat{padding:calc(3.5mm * var(--s)) 0 calc(1.8mm * var(--s))}
   .fl .b-sub{font-size:max(7pt,calc(7pt * var(--s)))}
@@ -7069,12 +7085,25 @@ function printEngine() {
     out.push({keep:true, html:`<div class="b-cat"><div class="t">${esc(sec.title)}</div>${orn()}${sec.subtitle?`<div class="st">${esc(sec.subtitle)}</div>`:''}</div>`});
     sec.groups.forEach(gr => {
       if (gr.sub) out.push({keep:true, html:`<div class="b-sub">${esc(gr.sub)}</div>`});
-      // court = 2 colonnes : la petite description (33cl, 50cl…) se met à côté du nom
-      const itHtml = (it, court) => `<div class="b-it"><div class="r"><span class="n">${esc(it.name)}</span>${court && it.desc ? `<span class="dq">${esc(it.desc)}</span>` : ''}${it.badge ? `<span class="bdg${it.badgeV ? ' v' : ''}">${esc(it.badge)}</span>` : ''}<span class="dots"></span><span class="p">${esc(it.price)}</span></div>${it.desc && !court ? `<div class="d">${esc(it.desc)}</div>` : ''}</div>`;
-      // Flyer (30/11/2026) : un groupe sans vraie description (boissons, softs…) se met sur 2 colonnes pour gagner de la place
-      if (D.fmt === 'trifold' && gr.items.length >= 2 && gr.items.every(it => String(it.desc || '').length <= 15)) {
-        out.push({keep:false, html:`<div class="b-duo">${gr.items.map(it => itHtml(it, true)).join('')}</div>`});
-      } else gr.items.forEach(it => out.push({keep:false, html:itHtml(it, false)}));
+      // Flyer (30/11/2026) : un groupe aux descriptions courtes (boissons…) = une ligne par article, plus petite :
+      // nom en gras, contenance (33cl, 1,25L…), parenthèses et petite description en clair sur la même ligne
+      const flyer = D.fmt === 'trifold';
+      const court = flyer && gr.items.every(it => String(it.desc || '').length <= 20);
+      const nomHtml = nom => {
+        if (!flyer) return `<span class="n">${esc(nom)}</span>`;
+        let t = String(nom || ''), clair = [];
+        const par = t.match(/\s*\(([^)]*)\)\s*$/);
+        if (par) { t = t.slice(0, par.index); clair.push('(' + par[1] + ')'); }
+        const vol = t.match(/[\s—–-]*(\d+(?:[.,]\d+)?\s?(?:cl|ml|l))$/i);
+        if (vol) { t = t.slice(0, vol.index); clair.unshift(vol[1]); }
+        return `<span class="n">${esc(t.trim())}</span>${clair.length ? `<span class="dq">${esc(clair.join(' '))}</span>` : ''}`;
+      };
+      const itHtml = it => `<div class="b-it"><div class="r">${nomHtml(it.name)}${court && it.desc ? `<span class="dq">${esc(it.desc)}</span>` : ''}${it.badge ? `<span class="bdg${it.badgeV ? ' v' : ''}">${esc(it.badge)}</span>` : ''}<span class="dots"></span><span class="p">${esc(it.price)}</span></div>${it.desc && !court ? `<div class="d">${esc(it.desc)}</div>` : ''}</div>`;
+      // Lignes très courtes (bières…) : 2 colonnes pour gagner de la place
+      const duo = court && gr.items.length >= 2 && gr.items.every(it => (String(it.name).length + String(it.desc || '').length + String(it.price || '').length) <= 30);
+      if (duo) out.push({keep:false, html:`<div class="b-duo b-court">${gr.items.map(itHtml).join('')}</div>`});
+      else if (court) gr.items.forEach(it => out.push({keep:false, html:`<div class="b-court">${itHtml(it)}</div>`}));
+      else gr.items.forEach(it => out.push({keep:false, html:itHtml(it)}));
     });
     return out;
   }
