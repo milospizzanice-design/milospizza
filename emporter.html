@@ -452,7 +452,7 @@ nav button.active,nav button:hover{color:#fff;border-bottom-color:#fff;backgroun
 .lang-overlay{position:fixed;inset:0;z-index:199;display:none;}
 .lang-overlay.open{display:block;}
 </style>
-<script src="restoglobal-langues.js?v=2026-11-02a"></script>
+<script src="restoglobal-langues.js?v=2026-11-30a"></script>
 </head>
 <body>
 <!-- LANGUAGE SELECTOR -->
@@ -1967,8 +1967,8 @@ function itemDisplayNameHTML(it, l) {
 
 function renderItem(it, l) {
   const hasPhoto = it.photo && it.photo.trim();
-  const priceHTML = (it.priceVariants && it.priceVariants.length)
-    ? it.priceVariants.map(v=>`<div>${RGL.lire(v,'label',l)} ${v.price||''}</div>`).join('')
+  const priceHTML = variantesEmporter(it).length
+    ? variantesEmporter(it).map(v=>`<div>${RGL.lire(v,'label',l)} ${v.price||''}</div>`).join('')
     : (it.priceEmporter || it.price);
   return `<div class="item" onclick="openModal('${it.id}')">
     <div class="item-info">
@@ -2008,8 +2008,8 @@ function openModal(id) {
   else{img.src='';img.className='modal-img hidden';}
   document.getElementById('modalName').innerHTML = itemDisplayNameHTML(it,l);
   document.getElementById('modalDesc').textContent = RGL.lire(it,'desc',l);
-  document.getElementById('modalPrice').innerHTML = (it.priceVariants && it.priceVariants.length)
-    ? it.priceVariants.map(v=>`<div>${RGL.lire(v,'label',l)} ${v.price||''}</div>`).join('')
+  document.getElementById('modalPrice').innerHTML = variantesEmporter(it).length
+    ? variantesEmporter(it).map(v=>`<div>${RGL.lire(v,'label',l)} ${v.price||''}</div>`).join('')
     : (it.priceEmporter || it.price);
   const als = getItemAllergens(it);
   const allergenEl = document.getElementById('modalAllergens');
@@ -2184,45 +2184,75 @@ function removeExtraPlacement(itemId, idx){
   autoSaveItems().then(ok=>{ if(!ok) showToast('❌ Échec de l\'enregistrement'); });
 }
 
-function renderPriceVariantsEditor(it){
-  const variants = it.priceVariants || [];
+function renderPriceVariantsEditor(it, mode){
+  mode = mode || 'emp';
+  const variants = mode === 'emp' ? variantesEmporter(it) : variantesSurPlace(it);
+  const suit = mode === 'emp' && !variantesEmporterPropres(it) && variants.length;
   const rows = variants.map((v,i)=>`
     <div style="display:flex;gap:0.3rem;margin-bottom:0.3rem;align-items:center;">
-      <input class="admin-input" style="flex:1;margin-bottom:0;" value="${v.label||''}" placeholder="Ex: Verre" onchange="updatePriceVariant('${it.id}',${i},'label',this.value)">
-      <input class="admin-input" style="width:70px;margin-bottom:0;text-align:right;" value="${(v.price||'').replace('€','')}" placeholder="Prix" inputmode="decimal" onchange="updatePriceVariant('${it.id}',${i},'price',this.value)">
+      <input class="admin-input" style="flex:1;margin-bottom:0;" value="${v.label||''}" placeholder="Ex: 50cl" onchange="updatePriceVariant('${it.id}',${i},'label',this.value,'${mode}')">
+      <input class="admin-input" style="width:70px;margin-bottom:0;text-align:right;" value="${(v.price||'').replace('€','')}" placeholder="Prix" inputmode="decimal" onchange="updatePriceVariant('${it.id}',${i},'price',this.value,'${mode}')">
       <span style="font-size:0.85rem;color:var(--vert);font-weight:700;">€</span>
-      <button onclick="removePriceVariant('${it.id}',${i})" style="background:none;border:none;color:#c0392b;font-size:0.95rem;cursor:pointer;flex-shrink:0;">✕</button>
+      <button onclick="removePriceVariant('${it.id}',${i},'${mode}')" style="background:none;border:none;color:#c0392b;font-size:0.95rem;cursor:pointer;flex-shrink:0;">✕</button>
     </div>`).join('');
-  return rows + `<button class="aic-btn" style="background:var(--vert);color:#fff;width:100%;margin-top:0.2rem;" onclick="addPriceVariant('${it.id}')">+ Ajouter un prix</button>`;
+  const note = suit ? '<div style="font-size:0.68rem;color:#888;margin:-0.1rem 0 0.35rem;">Identiques aux prix sur place — modifier ici les rend propres à l\'emporter.</div>' : '';
+  const remettre = (mode === 'emp' && variantesEmporterPropres(it) && variantesSurPlace(it).length)
+    ? `<button class="aic-btn" style="background:#fff;color:#666;border:1px solid #ddd;width:100%;margin-top:0.3rem;" onclick="remettreVariantesSurPlace('${it.id}')">= mêmes prix que sur place</button>` : '';
+  return note + rows + `<button class="aic-btn" style="background:var(--vert);color:#fff;width:100%;margin-top:0.2rem;" onclick="addPriceVariant('${it.id}','${mode}')">+ Ajouter un prix</button>` + remettre;
+}
+function boiteVariantes(itemId, mode){ return document.getElementById('priceVariantsBox_' + (mode === 'emp' ? 'emp_' : '') + itemId); }
+function rafraichirVariantes(it, mode){
+  const box = boiteVariantes(it.id, mode);
+  if (box) box.innerHTML = renderPriceVariantsEditor(it, mode);
+  try { if (typeof majCoefPlat === 'function') majCoefPlat(it.id); } catch(e){}
+  try { if (typeof renderMenu === 'function') renderMenu(); } catch(e){}
 }
 
-function addPriceVariant(itemId){
+function addPriceVariant(itemId, mode){
+  mode = mode || 'emp';
   const it = items.find(i=>i.id===itemId);
   if(!it) return;
-  if(!it.priceVariants) it.priceVariants = [];
-  it.priceVariants.push({label:'', price:''});
-  const box = document.getElementById('priceVariantsBox_'+itemId);
-  if(box) box.innerHTML = renderPriceVariantsEditor(it);
+  variantesPourModif(it, mode).push({label:'', price:''});
+  rafraichirVariantes(it, mode);
 }
 
-function removePriceVariant(itemId, idx){
+function removePriceVariant(itemId, idx, mode){
+  mode = mode || 'emp';
   const it = items.find(i=>i.id===itemId);
-  if(!it || !it.priceVariants) return;
-  it.priceVariants.splice(idx,1);
-  const box = document.getElementById('priceVariantsBox_'+itemId);
-  if(box) box.innerHTML = renderPriceVariantsEditor(it);
+  if(!it) return;
+  const liste = variantesPourModif(it, mode);
+  if(!liste[idx]) return;
+  liste.splice(idx,1);
+  rafraichirVariantes(it, mode);
   autoSaveItems().then(ok=>showToast(ok?'✓ Enregistré':'❌ Échec de l\'enregistrement'));
 }
 
-function updatePriceVariant(itemId, idx, field, val){
+// Prix multiples à emporter : revenir aux mêmes prix que sur place
+function remettreVariantesSurPlace(itemId){
   const it = items.find(i=>i.id===itemId);
-  if(!it || !it.priceVariants || !it.priceVariants[idx]) return;
+  if(!it) return;
+  delete it.priceVariantsEmporter;
+  rafraichirVariantes(it, 'emp');
+  autoSaveItems().then(ok=>showToast(ok?'✓ Enregistré':'❌ Échec de l\'enregistrement'));
+}
+
+function updatePriceVariant(itemId, idx, field, val, mode){
+  mode = mode || 'emp';
+  const it = items.find(i=>i.id===itemId);
+  if(!it) return;
+  const liste = variantesPourModif(it, mode);
+  if(!liste[idx]) return;
   if(field==='price'){
     const clean = val.replace('€','').trim();
-    it.priceVariants[idx].price = clean ? clean+'€' : '';
+    liste[idx].price = clean ? clean+'€' : '';
+  } else if(field==='portions'){
+    // 24/11/2026 : portions de la fiche recette dans ce prix (coefficient) ; vide = estimation d'après le nom
+    const n = parseFloat(String(val).replace(',', '.'));
+    if (n > 0) liste[idx].portions = n; else delete liste[idx].portions;
   } else {
-    it.priceVariants[idx].label = val;
+    liste[idx].label = val;
   }
+  try { if (typeof majCoefPlat === 'function') majCoefPlat(itemId); } catch(e){}
   autoSaveItems().then(ok=>showToast(ok?'✓ Enregistré':'❌ Échec de l\'enregistrement'));
 }
 
@@ -2321,9 +2351,9 @@ function quickAddItemHere(catId, subcatName){
 function renderAdminItems(list){
   renderAdminItemsContextHeader();
   document.getElementById('adminItemsList').innerHTML = list.map((it, idx)=>{
-    const hasVariants = it.priceVariants && it.priceVariants.length > 0;
+    const hasVariants = variantesEmporter(it).length > 0;
     const priceCell = hasVariants
-      ? `<button class="plat-price-bubble plat-price-multi" onclick="openItemEditModal('${it.id}')">🏷 ${it.priceVariants.length}</button>`
+      ? `<button class="plat-price-bubble plat-price-multi" onclick="openItemEditModal('${it.id}')">🏷 ${variantesEmporter(it).length}</button>`
       : `<div class="plat-price-wrap">
            <input class="plat-price-num" id="p_${it.id}" value="${prixEmporterAffiche(it).replace('€','').trim()}" placeholder="non dispo" title="Prix à emporter (sur place : ${it.price||'—'}) — case vide = pas disponible à emporter" style="color:var(--rouge);font-weight:800;" inputmode="decimal" onchange="onPriceChange('${it.id}',this.value)">
            <span class="plat-price-suffix">€</span>
@@ -2353,6 +2383,21 @@ function prixEmporterAffiche(it){
   if (!it || it.dispoEmporter === false) return '';
   return it.priceEmporter || it.price || '';
 }
+// ── Prix multiples propres à chaque carte (30/11/2026) ──
+// it.priceVariants = prix multiples SUR PLACE ; it.priceVariantsEmporter = prix multiples À EMPORTER.
+// priceVariantsEmporter absent (plats d'avant) = mêmes prix multiples qu'en salle ; [] = pas de prix multiples à
+// emporter (le plat a alors un prix à emporter unique, it.priceEmporter).
+function variantesSurPlace(it){ return (it && Array.isArray(it.priceVariants)) ? it.priceVariants : []; }
+function variantesEmporterPropres(it){ return !!(it && Array.isArray(it.priceVariantsEmporter)); }
+function variantesEmporter(it){ return variantesEmporterPropres(it) ? it.priceVariantsEmporter : variantesSurPlace(it); }
+function cleVariantes(mode){ return mode === 'emp' ? 'priceVariantsEmporter' : 'priceVariants'; }
+// Avant de modifier les prix multiples à emporter d'un plat qui suivait ceux d'en salle : on les recopie.
+function variantesPourModif(it, mode){
+  if (mode === 'emp' && !variantesEmporterPropres(it)) it.priceVariantsEmporter = JSON.parse(JSON.stringify(variantesSurPlace(it)));
+  if (!Array.isArray(it[cleVariantes(mode)])) it[cleVariantes(mode)] = [];
+  return it[cleVariantes(mode)];
+}
+
 function appliquerPrixEmporter(it, val){
   const clean = String(val == null ? '' : val).replace('€','').trim();
   if (!clean) { delete it.priceEmporter; it.dispoEmporter = false; return true; }
@@ -2365,7 +2410,7 @@ function appliquerPrixEmporter(it, val){
 function appliquerDispoEmporter(it, on){
   if (on) {
     it.dispoEmporter = true;
-    if (!it.priceEmporter && !(it.priceVariants && it.priceVariants.length) && it.price) it.priceEmporter = it.price;
+    if (!it.priceEmporter && !variantesEmporter(it).length && it.price) it.priceEmporter = it.price;
   } else {
     it.dispoEmporter = false;
     delete it.priceEmporter;
@@ -2436,8 +2481,8 @@ function openItemEditModal(itemId){
     <input class="admin-input" id="n_${it.id}" value="${it.name.fr||''}">
     <label class="admin-label">Description (FR)</label>
     <input class="admin-input" id="d_${it.id}" value="${it.desc.fr||''}">
-    <label class="admin-label">Prix multiples <span style="font-size:0.65rem;color:#888;">(verre/bouteille, 25cl/50cl...)</span></label>
-    <div id="priceVariantsBox_${it.id}">${renderPriceVariantsEditor(it)}</div>
+    <label class="admin-label">🥡 Prix multiples à emporter <span style="font-size:0.65rem;color:#888;">(ex. 50cl / 1,5L — vide = prix unique)</span></label>
+    <div id="priceVariantsBox_emp_${it.id}">${renderPriceVariantsEditor(it, 'emp')}</div>
     ${it.extraPlacements && it.extraPlacements.length ? `
     <label class="admin-label">🔗 Aussi présent dans</label>
     <div id="extraPlacementsBox_${it.id}">${renderExtraPlacementsList(it)}</div>` : ''}
@@ -2568,8 +2613,8 @@ function applyItemsSort(mode){
   const sorted = visibleList.slice();
   if(mode==='price_asc' || mode==='price_desc'){
     sorted.sort((a,b)=>{
-      const pa = parsePriceValue((a.priceVariants&&a.priceVariants.length) ? a.priceVariants[0].price : a.price);
-      const pb = parsePriceValue((b.priceVariants&&b.priceVariants.length) ? b.priceVariants[0].price : b.price);
+      const pa = parsePriceValue(variantesEmporter(a).length ? variantesEmporter(a)[0].price : (a.priceEmporter || a.price));
+      const pb = parsePriceValue(variantesEmporter(b).length ? variantesEmporter(b)[0].price : (b.priceEmporter || b.price));
       return mode==='price_asc' ? pa-pb : pb-pa;
     });
   } else if(mode==='name_asc'){
@@ -4986,9 +5031,9 @@ function generateMenuPDF(){
       doc.text(nameLines, margin, y);
 
       doc.setTextColor(107, 126, 90);
-      doc.setFontSize((it.priceVariants && it.priceVariants.length ? 7.5 : NAME_SIZE) * scale);
-      const priceText = (it.priceVariants && it.priceVariants.length)
-        ? it.priceVariants.map(v => `${v.label||''} ${v.price||''}`.trim()).join(' / ')
+      doc.setFontSize((variantesEmporter(it).length ? 7.5 : NAME_SIZE) * scale);
+      const priceText = variantesEmporter(it).length
+        ? variantesEmporter(it).map(v => `${v.label||''} ${v.price||''}`.trim()).join(' / ')
         : (it.priceEmporter || it.price || '');
       doc.text(priceText, pageW - margin, y, { align: 'right' });
 
@@ -5465,8 +5510,9 @@ function printEsc(v) {
 }
 function printPrix(it, src) {
   const emporter = printSrc(src || printSourceAffichee()).champ === 'dispoEmporter';
-  return (it.priceVariants && it.priceVariants.length)
-    ? it.priceVariants.map(v => printNettoie(((v.label || '') + ' ' + (v.price || '')).trim())).filter(Boolean).join('  ·  ')
+  const vars = emporter ? variantesEmporter(it) : variantesSurPlace(it);
+  return vars.length
+    ? vars.map(v => printNettoie(((v.label || '') + ' ' + (v.price || '')).trim())).filter(Boolean).join('  ·  ')
     : printNettoie((emporter ? (it.priceEmporter || it.price) : it.price) || '');
 }
 

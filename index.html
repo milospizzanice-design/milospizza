@@ -464,7 +464,7 @@ nav button.active,nav button:hover{color:#fff;border-bottom-color:#fff;backgroun
 .lang-overlay{position:fixed;inset:0;z-index:199;display:none;}
 .lang-overlay.open{display:block;}
 </style>
-<script src="restoglobal-langues.js?v=2026-11-02a"></script>
+<script src="restoglobal-langues.js?v=2026-11-30a"></script>
 </head>
 <body>
 <!-- LANGUAGE SELECTOR -->
@@ -2216,52 +2216,76 @@ function removeExtraPlacement(itemId, idx){
   autoSaveItems().then(ok=>{ if(!ok) showToast('❌ Échec de l\'enregistrement'); });
 }
 
-function renderPriceVariantsEditor(it){
-  const variants = it.priceVariants || [];
+function renderPriceVariantsEditor(it, mode){
+  mode = mode || 'sp';
+  const variants = mode === 'emp' ? variantesEmporter(it) : variantesSurPlace(it);
+  const suit = mode === 'emp' && !variantesEmporterPropres(it) && variants.length;
   const rows = variants.map((v,i)=>`
     <div style="display:flex;gap:0.3rem;margin-bottom:0.3rem;align-items:center;">
-      <input class="admin-input" style="flex:1;margin-bottom:0;" value="${v.label||''}" placeholder="Ex: Verre" onchange="updatePriceVariant('${it.id}',${i},'label',this.value)">
-      <input class="admin-input" style="width:70px;margin-bottom:0;text-align:right;" value="${(v.price||'').replace('€','')}" placeholder="Prix" inputmode="decimal" onchange="updatePriceVariant('${it.id}',${i},'price',this.value)">
+      <input class="admin-input" style="flex:1;margin-bottom:0;" value="${v.label||''}" placeholder="Ex: 50cl" onchange="updatePriceVariant('${it.id}',${i},'label',this.value,'${mode}')">
+      <input class="admin-input" style="width:70px;margin-bottom:0;text-align:right;" value="${(v.price||'').replace('€','')}" placeholder="Prix" inputmode="decimal" onchange="updatePriceVariant('${it.id}',${i},'price',this.value,'${mode}')">
       <span style="font-size:0.85rem;color:var(--vert);font-weight:700;">€</span>
-      ${pontRecettes() ? `<input class="admin-input" style="width:58px;margin-bottom:0;text-align:right;font-size:0.8rem;" value="${v.portions != null ? String(v.portions).replace('.', ',') : ''}" placeholder="${(() => { const e = pontRecettes().portionsVariantes ? pontRecettes().portionsVariantes(variants)[i] : null; return e && e.portions ? '≈' + String(e.portions).replace('.', ',') : '?'; })()}" inputmode="decimal" title="Portions de la fiche recette dans ce prix, pour le coefficient (ex. Verre = 1, Bouteille = 6). Vide = estimé d'après le nom." onchange="updatePriceVariant('${it.id}',${i},'portions',this.value)"><span style="font-size:0.7rem;color:#999;">port.</span>` : ''}
-      <button onclick="removePriceVariant('${it.id}',${i})" style="background:none;border:none;color:#c0392b;font-size:0.95rem;cursor:pointer;flex-shrink:0;">✕</button>
+      ${mode !== 'emp' && typeof pontRecettes === 'function' && pontRecettes() ? `<input class="admin-input" style="width:58px;margin-bottom:0;text-align:right;font-size:0.8rem;" value="${v.portions != null ? String(v.portions).replace('.', ',') : ''}" placeholder="${(() => { const e = pontRecettes().portionsVariantes ? pontRecettes().portionsVariantes(variants)[i] : null; return e && e.portions ? '≈' + String(e.portions).replace('.', ',') : '?'; })()}" inputmode="decimal" title="Portions de la fiche recette dans ce prix, pour le coefficient (ex. Verre = 1, Bouteille = 6). Vide = estimé d'après le nom." onchange="updatePriceVariant('${it.id}',${i},'portions',this.value,'${mode}')"><span style="font-size:0.7rem;color:#999;">port.</span>` : ''}
+      <button onclick="removePriceVariant('${it.id}',${i},'${mode}')" style="background:none;border:none;color:#c0392b;font-size:0.95rem;cursor:pointer;flex-shrink:0;">✕</button>
     </div>`).join('');
-  return rows + `<button class="aic-btn" style="background:var(--vert);color:#fff;width:100%;margin-top:0.2rem;" onclick="addPriceVariant('${it.id}')">+ Ajouter un prix</button>`;
+  const note = suit ? '<div style="font-size:0.68rem;color:#888;margin:-0.1rem 0 0.35rem;">Identiques aux prix sur place — modifier ici les rend propres à l\'emporter.</div>' : '';
+  const remettre = (mode === 'emp' && variantesEmporterPropres(it) && variantesSurPlace(it).length)
+    ? `<button class="aic-btn" style="background:#fff;color:#666;border:1px solid #ddd;width:100%;margin-top:0.3rem;" onclick="remettreVariantesSurPlace('${it.id}')">= mêmes prix que sur place</button>` : '';
+  return note + rows + `<button class="aic-btn" style="background:var(--vert);color:#fff;width:100%;margin-top:0.2rem;" onclick="addPriceVariant('${it.id}','${mode}')">+ Ajouter un prix</button>` + remettre;
+}
+function boiteVariantes(itemId, mode){ return document.getElementById('priceVariantsBox_' + (mode === 'emp' ? 'emp_' : '') + itemId); }
+function rafraichirVariantes(it, mode){
+  const box = boiteVariantes(it.id, mode);
+  if (box) box.innerHTML = renderPriceVariantsEditor(it, mode);
+  try { if (typeof majCoefPlat === 'function') majCoefPlat(it.id); } catch(e){}
+  try { if (typeof renderMenu === 'function') renderMenu(); } catch(e){}
 }
 
-function addPriceVariant(itemId){
+function addPriceVariant(itemId, mode){
+  mode = mode || 'sp';
   const it = items.find(i=>i.id===itemId);
   if(!it) return;
-  if(!it.priceVariants) it.priceVariants = [];
-  it.priceVariants.push({label:'', price:''});
-  const box = document.getElementById('priceVariantsBox_'+itemId);
-  if(box) box.innerHTML = renderPriceVariantsEditor(it);
+  variantesPourModif(it, mode).push({label:'', price:''});
+  rafraichirVariantes(it, mode);
 }
 
-function removePriceVariant(itemId, idx){
+function removePriceVariant(itemId, idx, mode){
+  mode = mode || 'sp';
   const it = items.find(i=>i.id===itemId);
-  if(!it || !it.priceVariants) return;
-  it.priceVariants.splice(idx,1);
-  const box = document.getElementById('priceVariantsBox_'+itemId);
-  if(box) box.innerHTML = renderPriceVariantsEditor(it);
+  if(!it) return;
+  const liste = variantesPourModif(it, mode);
+  if(!liste[idx]) return;
+  liste.splice(idx,1);
+  rafraichirVariantes(it, mode);
   autoSaveItems().then(ok=>showToast(ok?'✓ Enregistré':'❌ Échec de l\'enregistrement'));
 }
 
-function updatePriceVariant(itemId, idx, field, val){
+// Prix multiples à emporter : revenir aux mêmes prix que sur place
+function remettreVariantesSurPlace(itemId){
   const it = items.find(i=>i.id===itemId);
-  if(!it || !it.priceVariants || !it.priceVariants[idx]) return;
+  if(!it) return;
+  delete it.priceVariantsEmporter;
+  rafraichirVariantes(it, 'emp');
+  autoSaveItems().then(ok=>showToast(ok?'✓ Enregistré':'❌ Échec de l\'enregistrement'));
+}
+
+function updatePriceVariant(itemId, idx, field, val, mode){
+  mode = mode || 'sp';
+  const it = items.find(i=>i.id===itemId);
+  if(!it) return;
+  const liste = variantesPourModif(it, mode);
+  if(!liste[idx]) return;
   if(field==='price'){
     const clean = val.replace('€','').trim();
-    it.priceVariants[idx].price = clean ? clean+'€' : '';
-    try { majCoefPlat(itemId); } catch(e){}
+    liste[idx].price = clean ? clean+'€' : '';
   } else if(field==='portions'){
     // 24/11/2026 : portions de la fiche recette dans ce prix (coefficient) ; vide = estimation d'après le nom
     const n = parseFloat(String(val).replace(',', '.'));
-    if (n > 0) it.priceVariants[idx].portions = n; else delete it.priceVariants[idx].portions;
-    try { majCoefPlat(itemId); } catch(e){}
+    if (n > 0) liste[idx].portions = n; else delete liste[idx].portions;
   } else {
-    it.priceVariants[idx].label = val;
+    liste[idx].label = val;
   }
+  try { if (typeof majCoefPlat === 'function') majCoefPlat(itemId); } catch(e){}
   autoSaveItems().then(ok=>showToast(ok?'✓ Enregistré':'❌ Échec de l\'enregistrement'));
 }
 
@@ -2373,8 +2397,11 @@ function renderAdminItems(list){
     // 20/11/2026 : prix à emporter à côté du prix sur place. Case vide = plat pas disponible à emporter.
     // Prix multiples (communs aux deux cartes) : simple case à cocher « disponible à emporter ».
     const empVal = prixEmporterAffiche(it).replace('€','').trim();
-    const empCell = hasVariants
-      ? `<label class="plat-emp-multi" title="Prix multiples identiques sur place et à emporter — cocher = disponible à emporter"><input type="checkbox" ${it.dispoEmporter!==false?'checked':''} onchange="onDispoEmporterListe('${it.id}',this.checked)">🥡</label>`
+    // 30/11/2026 : prix multiples à emporter (propres, ou identiques à ceux d'en salle) : case « disponible à
+    // emporter » ; les prix se règlent dans la fiche du plat (« Prix multiples à emporter »).
+    const empVar = variantesEmporter(it);
+    const empCell = empVar.length
+      ? `<label class="plat-emp-multi" title="${variantesEmporterPropres(it) ? 'Prix multiples à emporter : ' + printEsc(empVar.map(v => ((v.label || '') + ' ' + (v.price || '')).trim()).join(' · ')) + ' (fiche du plat)' : 'Prix multiples identiques sur place et à emporter'} — cocher = disponible à emporter"><input type="checkbox" ${it.dispoEmporter!==false?'checked':''} onchange="onDispoEmporterListe('${it.id}',this.checked)">🥡${variantesEmporterPropres(it) ? '🏷' : ''}</label>`
       : `<div class="plat-price-wrap emp${empVal?'':' vide'}" id="pew_${it.id}">
            <input class="plat-price-num" id="pel_${it.id}" value="${empVal}" placeholder="non dispo" title="Prix à emporter — vide = pas disponible à emporter" inputmode="decimal" onchange="onPriceEmporterListe('${it.id}',this.value)">
            <span class="plat-price-suffix">${empVal?'€':''}</span>
@@ -2421,9 +2448,24 @@ function prixEmporterAffiche(it){
   if (!it || it.dispoEmporter === false) return '';
   return it.priceEmporter || it.price || '';
 }
+// ── Prix multiples propres à chaque carte (30/11/2026) ──
+// it.priceVariants = prix multiples SUR PLACE ; it.priceVariantsEmporter = prix multiples À EMPORTER.
+// priceVariantsEmporter absent (plats d'avant) = mêmes prix multiples qu'en salle ; [] = pas de prix multiples à
+// emporter (le plat a alors un prix à emporter unique, it.priceEmporter).
+function variantesSurPlace(it){ return (it && Array.isArray(it.priceVariants)) ? it.priceVariants : []; }
+function variantesEmporterPropres(it){ return !!(it && Array.isArray(it.priceVariantsEmporter)); }
+function variantesEmporter(it){ return variantesEmporterPropres(it) ? it.priceVariantsEmporter : variantesSurPlace(it); }
+function cleVariantes(mode){ return mode === 'emp' ? 'priceVariantsEmporter' : 'priceVariants'; }
+// Avant de modifier les prix multiples à emporter d'un plat qui suivait ceux d'en salle : on les recopie.
+function variantesPourModif(it, mode){
+  if (mode === 'emp' && !variantesEmporterPropres(it)) it.priceVariantsEmporter = JSON.parse(JSON.stringify(variantesSurPlace(it)));
+  if (!Array.isArray(it[cleVariantes(mode)])) it[cleVariantes(mode)] = [];
+  return it[cleVariantes(mode)];
+}
+
 // Plat disponible à emporter, sans prix multiples, sans prix à emporter enregistré : il suit le prix sur place.
 function platSuitPrixSurPlace(it){
-  return it.dispoEmporter !== false && !it.priceEmporter && !(it.priceVariants && it.priceVariants.length) && !!it.price;
+  return it.dispoEmporter !== false && !it.priceEmporter && !variantesEmporter(it).length && !!it.price;
 }
 // Avant de changer le prix sur place d'un tel plat : on fige son prix à emporter actuel (= ancien prix sur place).
 function figerPrixEmporterSiSuit(it){
@@ -2449,7 +2491,7 @@ function appliquerPrixEmporter(it, val){
 function appliquerDispoEmporter(it, on){
   if (on) {
     it.dispoEmporter = true;
-    if (!it.priceEmporter && !(it.priceVariants && it.priceVariants.length) && it.price) it.priceEmporter = it.price;
+    if (!it.priceEmporter && !variantesEmporter(it).length && it.price) it.priceEmporter = it.price;
   } else {
     it.dispoEmporter = false;
     delete it.priceEmporter;
@@ -2530,21 +2572,29 @@ function coefPlatHTML(it){
   let h = `<button class="plat-coef-btn"${avert} onclick="ouvrirRecettePlat('${it.id}')">🧾 Recette · ${info.cout != null ? info.cout.toFixed(2).replace('.', ',') + ' €' : 'coût ?'}${info.incomplet ? ' ⚠️' : ''}</button>`;
   if (info.cout > 0) {
     const tva = it.tva != null ? it.tva : 10;
-    if (it.priceVariants && it.priceVariants.length) {
-      // 24/11/2026 : un coefficient par prix. Portions de la fiche par prix : réglées dans la fiche du plat
-      // (champ « portions »), sinon estimées par l'admin d'après le libellé (≈).
+    // 24/11/2026 : un coefficient par prix. Portions de la fiche par prix : réglées dans la fiche du plat
+    // (champ « portions »), sinon estimées par l'admin d'après le libellé (≈).
+    // 30/11/2026 : prix multiples à emporter propres → leurs coefficients à part (🥡, emballage compté).
+    const coefsVariantes = (vars, cout, prefixe) => {
       const pont = pontRecettes();
-      const por = (pont && pont.portionsVariantes) ? pont.portionsVariantes(it.priceVariants) : it.priceVariants.map((v, i) => ({portions: i === 0 ? 1 : null, estime: true}));
-      h += it.priceVariants.map((v, i) => {
+      const por = (pont && pont.portionsVariantes) ? pont.portionsVariantes(vars) : vars.map((v, i) => ({portions: i === 0 ? 1 : null, estime: true}));
+      return vars.map((v, i) => {
         const p = por[i] && por[i].portions;
-        const c = p ? coefDe(v.price, tva, info.cout * p) : null;
+        const c = p ? coefDe(v.price, tva, cout * p) : null;
         const lib = printEsc((v.label || '').trim() || ('prix ' + (i + 1)));
         const titre = p ? `${lib} = ${String(p).replace('.', ',')} portion(s) de la fiche${por[i].estime ? ' (estimé d\'après le nom — réglable dans la fiche du plat)' : ''}` : `${lib} : portions inconnues — à régler dans la fiche du plat`;
-        return `<span title="${titre}">${lib} ${c != null ? (por[i].estime ? '≈' : '') + coefHTML(c) : '<span style="color:#bbb">—</span>'}</span>`;
+        return `<span title="${titre}">${prefixe}${lib} ${c != null ? (por[i].estime ? '≈' : '') + coefHTML(c) : '<span style="color:#bbb">—</span>'}</span>`;
       }).join('');
-    } else {
+    };
+    const spVar = variantesSurPlace(it);
+    if (spVar.length) h += coefsVariantes(spVar, info.cout, '');
+    if (variantesEmporterPropres(it) && variantesEmporter(it).length) h += coefsVariantes(variantesEmporter(it), info.cout + (info.coutEmballage || 0), '🥡 ');
+    if (!spVar.length || (variantesEmporterPropres(it) && !variantesEmporter(it).length)) {
+      if (!spVar.length) {
       const cs = coefDe(it.price, tva, info.cout);
       h += `<span title="Coefficient sur place = prix HT ÷ coût matière">🍽️ ${cs != null ? coefHTML(cs) : '—'}${it.dispoSurPlace === false && cs != null ? ' <span style="color:#bbb">masqué</span>' : ''}</span>`;
+      }
+      if (!variantesEmporter(it).length) {
       // 21/11/2026 : à emporter, l'emballage (boîte à pizza, pot…) réglé dans la fenêtre Recette est compté
       // 24/11/2026 : plat masqué à emporter mais dont le prix est gardé (nouveau plat pas encore lancé) : coef affiché
       const peMasque = it.dispoEmporter === false && it.priceEmporter ? it.priceEmporter : '';
@@ -2553,6 +2603,7 @@ function coefPlatHTML(it){
       const ce = pe ? coefDe(pe, tva, info.cout + emb) : null;
       const titreEmb = emb > 0 ? `Coefficient à emporter = prix HT ÷ (coût matière + emballage ${emb.toFixed(2).replace('.', ',')} €)` : 'Coefficient à emporter = prix HT ÷ coût matière — aucun emballage réglé (fenêtre Recette)';
       h += `<span title="${titreEmb}">🥡 ${ce != null ? coefHTML(ce) + (emb > 0 ? '' : ' <span style="color:#bbb">sans emb.</span>') + (peMasque ? ' <span style="color:#bbb">masqué</span>' : '') : '<span style="color:#bbb">pas à emporter</span>'}</span>`;
+      }
     }
   }
   return h;
@@ -2596,7 +2647,7 @@ function relierPlatRecette(id){
 
 // ── Écran « 🥡 Prix à emporter » (15/10/2026) : tous les plats sur un seul écran, par catégorie ──
 // Règle (20/11/2026) : case vide = pas disponible à emporter (voir prixEmporterAffiche / appliquerPrixEmporter).
-// Les prix multiples (priceVariants) sont communs aux deux cartes : seule la case 🥡 compte pour eux.
+// Prix multiples à emporter (30/11/2026) : réglés dans la fiche du plat ; ici, seule la case 🥡 compte pour eux.
 let prixEmporterTimer = null;
 function prixEmporterSauverBientot(){
   const etat = document.getElementById('prixEmporterEtat');
@@ -2626,12 +2677,13 @@ function renderPrixEmporter(){
         <button class="aic-btn" style="background:#fff;color:#666;border:1px solid #ddd;padding:0.3rem 0.5rem;" onclick="prixEmporterEcart('${c.id}',true)">= sur place</button>
       </div>
       ${its.map(it => {
-        const variantes = it.priceVariants && it.priceVariants.length;
+        const vSP = variantesSurPlace(it), vEmp = variantesEmporter(it);
+        const variantes = vEmp.length;
         const absent = it.dispoEmporter === false;
         return `<div style="display:flex;align-items:center;gap:0.4rem;padding:0.3rem 0.2rem;border-bottom:1px solid #f0ebe3;${absent ? 'opacity:.5;' : ''}">
           <label title="Disponible à emporter (décocher vide le prix à emporter)" style="flex-shrink:0;cursor:pointer;"><input type="checkbox" ${absent ? '' : 'checked'} onchange="prixEmporterDispo('${it.id}',this.checked)"> 🥡</label>
           <div style="flex:1;min-width:0;font-size:0.76rem;line-height:1.25;">${E(it.name.fr || '(sans nom)')}
-            <div style="font-size:0.64rem;color:#999;">Sur place : ${variantes ? it.priceVariants.map(v => E((v.label || '') + ' ' + (v.price || ''))).join(' · ') + ' (prix multiples, identiques à emporter)' : E(it.price || '—')}</div></div>
+            <div style="font-size:0.64rem;color:#999;">Sur place : ${vSP.length ? vSP.map(v => E((v.label || '') + ' ' + (v.price || ''))).join(' · ') : E(it.price || '—')}${variantes ? `<br>À emporter : ${vEmp.map(v => E((v.label || '') + ' ' + (v.price || ''))).join(' · ')} (prix multiples${variantesEmporterPropres(it) ? '' : ', identiques à ceux d\'en salle'} — fiche du plat)` : ''}</div></div>
           ${variantes ? '' : `<input class="admin-input" style="width:70px;margin:0;text-align:right;font-weight:700;color:var(--rouge);" value="${E(nb(prixEmporterAffiche(it)))}" placeholder="non dispo" inputmode="decimal" onchange="prixEmporterSet('${it.id}',this.value,this)"><span style="font-size:0.8rem;color:var(--vert);font-weight:700;">€</span>`}
         </div>`;
       }).join('')}
@@ -2659,7 +2711,7 @@ function prixEmporterDispo(id, on){
 // Applique un écart (ex. -1) au prix sur place des plats de la catégorie DISPONIBLES à emporter, ou remet
 // « = sur place ». Les plats non disponibles à emporter (case vide) restent non disponibles.
 function prixEmporterEcart(catId, remettre){
-  const its = items.filter(it => !it.archived && it.cat === catId && !(it.priceVariants && it.priceVariants.length) && it.dispoEmporter !== false);
+  const its = items.filter(it => !it.archived && it.cat === catId && !variantesEmporter(it).length && it.dispoEmporter !== false);
   if (!its.length) { showToast('Aucun plat disponible à emporter dans cette catégorie'); return; }
   if (remettre) {
     if (!confirm('Remettre le même prix que sur place pour les ' + its.length + ' plats disponibles à emporter de cette catégorie ?')) return;
@@ -2728,8 +2780,10 @@ function openItemEditModal(itemId){
     <input class="admin-input" id="n_${it.id}" value="${it.name.fr||''}">
     <label class="admin-label">Description (FR)</label>
     <input class="admin-input" id="d_${it.id}" value="${it.desc.fr||''}">
-    <label class="admin-label">Prix multiples <span style="font-size:0.65rem;color:#888;">(verre/bouteille, 25cl/50cl...)</span></label>
-    <div id="priceVariantsBox_${it.id}">${renderPriceVariantsEditor(it)}</div>
+    <label class="admin-label">🍽️ Prix multiples sur place <span style="font-size:0.65rem;color:#888;">(verre/bouteille, 25cl/50cl...)</span></label>
+    <div id="priceVariantsBox_${it.id}">${renderPriceVariantsEditor(it, 'sp')}</div>
+    <label class="admin-label">🥡 Prix multiples à emporter <span style="font-size:0.65rem;color:#888;">(ex. 50cl / 1,5L — vide = prix à emporter unique)</span></label>
+    <div id="priceVariantsBox_emp_${it.id}">${renderPriceVariantsEditor(it, 'emp')}</div>
     ${it.extraPlacements && it.extraPlacements.length ? `
     <label class="admin-label">🔗 Aussi présent dans</label>
     <div id="extraPlacementsBox_${it.id}">${renderExtraPlacementsList(it)}</div>` : ''}
@@ -5793,8 +5847,9 @@ function printEsc(v) {
 }
 function printPrix(it, src) {
   const emporter = printSrc(src || printSourceAffichee()).champ === 'dispoEmporter';
-  return (it.priceVariants && it.priceVariants.length)
-    ? it.priceVariants.map(v => printNettoie(((v.label || '') + ' ' + (v.price || '')).trim())).filter(Boolean).join('  ·  ')
+  const vars = emporter ? variantesEmporter(it) : variantesSurPlace(it);
+  return vars.length
+    ? vars.map(v => printNettoie(((v.label || '') + ' ' + (v.price || '')).trim())).filter(Boolean).join('  ·  ')
     : printNettoie((emporter ? (it.priceEmporter || it.price) : it.price) || '');
 }
 

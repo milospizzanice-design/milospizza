@@ -10016,32 +10016,34 @@ function renderRecettesList(){
           var coefEmporter=(pvEmporterRaw&&r.total!=null&&(r.total+embCout)>0)?((pvEmporterRaw/(1+tva/100))/(r.total+embCout)).toFixed(2):null;
           // 24/11/2026 : plat masqué dont le prix est gardé (ex. nouvelle pizza pas encore lancée) : le coefficient
           // reste affiché, pour préparer le lancement sans rendre le plat visible.
-          var pvSPMasque=(!dispoSP&&!empInfo.variantes)?parsePrixVente(menu.price):null;
+          var vSP=!!(menu.priceVariants&&menu.priceVariants.length);
+          var pvSPMasque=(!dispoSP&&!vSP)?parsePrixVente(menu.price):null;
           var coefSPMasque=(pvSPMasque&&r.total)?((pvSPMasque/(1+tva/100))/r.total).toFixed(2):null;
           var pvEmpMasque=(!empInfo.dispo&&!empInfo.variantes)?parsePrixVente(menu.priceEmporter):null;
           var coefEmpMasque=(pvEmpMasque&&r.total!=null&&(r.total+embCout)>0)?((pvEmpMasque/(1+tva/100))/(r.total+embCout)).toFixed(2):null;
           // 24/11/2026 : prix multiples — un coefficient par prix (portions de la fiche par prix, voir rgPortionsVariantes)
-          var variantesHtml='';
-          if(empInfo.variantes){
-            var cv=rgCoefsVariantes(menu,r.total);
+          var variantesHtml='',variantesEmpHtml='';
+          var htmlVariantes=function(cv,prefixe){
             var unEstime=cv.some(function(x){return x.estime&&x.portions;});
-            variantesHtml='<span style="font-size:9px;color:var(--txm);" title="Coefficient de chaque prix = prix HT ÷ (coût de la fiche × portions de ce prix)'+(unEstime?'. ≈ = portions estimées d\'après le nom (verre 12,5 cl, bouteille 75 cl, cl, nombre de boules…) : à régler dans la fiche du plat, onglet Menu.':'')+'">'
+            return '<span style="font-size:9px;color:var(--txm);" title="Coefficient de chaque prix = prix HT ÷ (coût de la fiche × portions de ce prix)'+(unEstime?'. ≈ = portions estimées d\'après le nom (verre 12,5 cl, bouteille 75 cl, cl, nombre de boules…) : à régler dans la fiche du plat, onglet Menu.':'')+'">'
               +cv.map(function(x,i){
-                return esc(x.label||('prix '+(i+1)))+' '+esc(x.prix)
+                return prefixe+esc(x.label||('prix '+(i+1)))+' '+esc(x.prix)
                   +(x.coef!=null?' · coef '+(x.estime?'≈':'')+x.coef.toFixed(2)+(x.portions!==1?' ('+String(x.portions).replace('.',',')+' portions)':''):(r.total&&!x.portions?' · coef ?':''));
               }).join('  |  ')
               +'</span>';
-          }
+          };
+          if(vSP)variantesHtml=htmlVariantes(rgCoefsVariantes(menu,r.total,menu.priceVariants),'');
+          if(empInfo.variantes&&empInfo.propres)variantesEmpHtml=htmlVariantes(rgCoefsVariantes(menu,r.total!=null?r.total+embCout:null,variantesEmporterDe(menu)),'');
           var lienManuel=rctLiensCarte&&rctLiensCarte[p.code]===menu.id;
           venteHtml='<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:5px;">'
             +(lienManuel?'<span style="font-size:9px;color:var(--txm);" title="Relié à la main au plat « '+esc((menu.name&&(menu.name.fr||menu.name))||'')+' »">🔗 <a href="#" onclick="event.preventDefault();event.stopPropagation();if(confirm(\'Délier cette fiche du plat de la carte ?\'))lierProduitCarte(\''+p.code+'\',\'\')">délier</a></span>':'')
             +'<label style="display:flex;align-items:center;gap:2px;font-size:10px;cursor:pointer;" title="Disponible sur la carte sur place" onclick="event.stopPropagation()"><input type="checkbox"'+(dispoSP?' checked':'')+' onchange="updateMenuDispo(\''+p.code+'\',\'dispoSurPlace\',this.checked)">🍽️</label>'
-            +(empInfo.variantes?variantesHtml:
+            +(vSP?variantesHtml:
               '<input type="number" class="fi" style="width:56px;font-size:10px;" step="0.01" value="'+(pvSurPlace!=null?pvSurPlace:'')+'" placeholder="non dispo" title="Prix sur place — vide = pas disponible sur place" onchange="updateMenuPrice(\''+p.code+'\',\'price\',this.value)">'
              +'<span style="font-size:9px;color:var(--txm);">€'+(coefSurPlace?' · coef '+coefSurPlace:(dispoSP?'':(pvSPMasque?' · masqué ('+String(pvSPMasque).replace('.',',')+' € gardé'+(coefSPMasque?' · coef '+coefSPMasque:'')+')':' · pas sur place')))+(catMasqueeSP?' (catégorie masquée sur place)':'')+'</span>')
             +'<label style="display:flex;align-items:center;gap:2px;font-size:10px;cursor:pointer;" title="Disponible sur la carte à emporter (et livraison)" onclick="event.stopPropagation()"><input type="checkbox"'+(empInfo.dispo?' checked':'')+' onchange="updateMenuDispo(\''+p.code+'\',\'dispoEmporter\',this.checked)">🥡</label>'
             +(empInfo.variantes
-              ?'<span style="font-size:9px;color:var(--txm);">mêmes prix (modifiables dans Menu)</span>'
+              ?(empInfo.propres?variantesEmpHtml:'<span style="font-size:9px;color:var(--txm);">mêmes prix (modifiables dans Menu)</span>')
               :'<input type="number" class="fi" style="width:56px;font-size:10px;" step="0.01" value="'+(pvEmporterRaw!=null?pvEmporterRaw:'')+'" placeholder="non dispo" title="Prix à emporter — vide = pas disponible à emporter" onchange="updateMenuPrice(\''+p.code+'\',\'priceEmporter\',this.value)">'
                +'<span style="font-size:9px;color:var(--txm);" title="Coefficient à emporter : coût matière + emballage ('+embCout.toFixed(2)+' €)">€'+(coefEmporter?' · coef '+coefEmporter+(embCout>0?' (emb. '+embCout.toFixed(2)+' €)':' (sans emballage)'):(empInfo.dispo?'':(pvEmpMasque?' · masqué ('+String(pvEmpMasque).replace('.',',')+' € gardé'+(coefEmpMasque?' · coef '+coefEmpMasque:'')+')':' · pas à emporter')))+(empInfo.catMasquee?' (catégorie masquée à emporter)':'')+'</span>')
             +'<span style="font-size:9px;color:var(--txm);">TVA</span>'
@@ -10795,10 +10797,11 @@ function rgPortionsVariantes(variantes){
   });
 }
 // Coefficients d'un plat à prix multiples : [{label, prix, portions, estime, coef}] (coef null si incalculable)
-function rgCoefsVariantes(menu,cout){
+function rgCoefsVariantes(menu,cout,liste){
   var tva=menu.tva!=null?menu.tva:10;
-  var por=rgPortionsVariantes(menu.priceVariants);
-  return (menu.priceVariants||[]).map(function(v,i){
+  liste=liste||menu.priceVariants||[];
+  var por=rgPortionsVariantes(liste);
+  return liste.map(function(v,i){
     var pv=parsePrixVente(v.price),p=por[i].portions;
     return {label:(v.label||'').trim(),prix:v.price||'',portions:p,estime:por[i].estime,coef:(pv&&p&&cout>0)?(pv/(1+tva/100))/(cout*p):null};
   });
@@ -15395,17 +15398,20 @@ function renderRecettesListSansCasserSaisie(apres){
 // Prix à emporter d'un plat de la carte. Règle (20/11/2026) : un plat est disponible à emporter s'il a un prix à
 // emporter ; case vide = pas disponible à emporter. Les anciens plats sans prix à emporter enregistré mais non
 // masqués (it.dispoEmporter !== false) gardent leur prix sur place comme prix à emporter, comme avant.
+// 30/11/2026 : prix multiples propres à chaque carte — it.priceVariants (sur place), it.priceVariantsEmporter
+// (à emporter ; absent = mêmes que sur place, [] = prix à emporter unique).
+function variantesEmporterDe(it){return Array.isArray(it.priceVariantsEmporter)?it.priceVariantsEmporter:(it.priceVariants||[]);}
 function prixEmporterDuPlat(it){
   var cats=(rctMenuData&&rctMenuData.json&&rctMenuData.json.cats)||[];
   var cat=cats.find(function(c){return c.id===it.cat;});
-  var variantes=!!(it.priceVariants&&it.priceVariants.length);
+  var variantes=variantesEmporterDe(it).length>0;
   var dispo=it.dispoEmporter!==false;
-  return {dispo:dispo,variantes:variantes,catMasquee:!!(cat&&cat.dispoEmporter===false),prix:dispo?(it.priceEmporter||it.price||''):''};
+  return {dispo:dispo,variantes:variantes,propres:Array.isArray(it.priceVariantsEmporter),catMasquee:!!(cat&&cat.dispoEmporter===false),prix:dispo?(it.priceEmporter||it.price||''):''};
 }
 // Plat disponible à emporter, sans prix multiples, dont le prix à emporter n'est pas enregistré : il affiche
 // son prix sur place sur la carte à emporter.
 function platSuitPrixSurPlace(it){
-  return it.dispoEmporter!==false&&!it.priceEmporter&&!(it.priceVariants&&it.priceVariants.length)&&!!it.price;
+  return it.dispoEmporter!==false&&!it.priceEmporter&&!variantesEmporterDe(it).length&&!!it.price;
 }
 // Écrit un prix à emporter sur un plat (en mémoire), selon la règle ci-dessus.
 function appliquerPrixEmporter(it,valeur){
@@ -15539,7 +15545,7 @@ async function updateMenuDispo(prodCode,champ,coche){
   if(champ==='dispoSurPlace'&&coche&&!parsePrixVente(item.price)){
     alert('Ce plat n\'a pas de prix sur place : tape le prix dans la case 🍽️ pour le rendre disponible sur place.');renderRecettesList();return;
   }
-  if(champ==='dispoEmporter'&&coche&&!item.priceEmporter&&!(item.priceVariants&&item.priceVariants.length)&&!parsePrixVente(item.price)){
+  if(champ==='dispoEmporter'&&coche&&!item.priceEmporter&&!variantesEmporterDe(item).length&&!parsePrixVente(item.price)){
     alert('Ce plat n\'a pas de prix : tape le prix à emporter dans la case 🥡 pour le rendre disponible à emporter.');renderRecettesList();return;
   }
   item[champ]=!!coche;
