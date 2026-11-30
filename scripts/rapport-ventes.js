@@ -34,8 +34,8 @@ const FAMILLES_DEFAUT = [
 ];
 const LIBELLES_FAMILLES = { pizzas: 'Pizzas', formules: 'Formules', panuozzos: 'Panuozzos', entrees: 'Entrées & camemberts', desserts: 'Desserts', boissons: 'Boissons', supplements: 'Suppléments', autres: 'Autres' };
 
-// Lignes qui ne sont pas des plats : remises, promotions, articles libres, bases à 0 € (choix d'une formule)…
-const HORS_PRODUITS_DEFAUT = '^(produit inconnu|divers|remise|promo|offert|reduction)|^base\\b';
+// Lignes qui ne sont pas des plats : remises, promotions, articles libres…
+const HORS_PRODUITS_DEFAUT = '^(produit inconnu|divers|remise|promo|offert|reduction)';
 function reglesFamilles(reglages) {
   const src = Array.isArray(reglages && reglages.familles) && reglages.familles.length ? reglages.familles : FAMILLES_DEFAUT;
   const r = src.map(([f, motif]) => [f, new RegExp(motif, 'i')]);
@@ -98,6 +98,9 @@ function journee(ventes, plateformesJour, ctx) {
     if (cout != null) { j.coutMatiere += cout * qte; j.caCouvert += ca; }
     (l.options || []).forEach((o) => {
       if (!(num(o.prix) > 0)) return; // option gratuite = choix (boisson d'une formule, base…), pas un supplément
+      if (fam === 'panuozzos' || fam === 'formules') { // garniture d'un produit composé : fait partie du produit
+        const p = j.produits[(fiche && fiche.code) || cleProduit(l.nom)]; if (p) p.ca += num(o.prix) * (qte || 1); return;
+      }
       const k = nomLisible(o.nom); const s = j.supplements[k] || (j.supplements[k] = { qte: 0, ca: 0 });
       s.qte += qte || 1; s.ca += num(o.prix) * (qte || 1);
       j.familles.supplements = (j.familles.supplements || 0) + (qte || 1);

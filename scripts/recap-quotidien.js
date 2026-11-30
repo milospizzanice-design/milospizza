@@ -135,6 +135,10 @@ async function main() {
   const J1 = plusJours(J, -364); // même jour de semaine, l'an dernier
   console.log('Récap : chargement des réglages et de la base');
 
+  // Lancement programmé de secours : si le récap de cette journée est déjà parti (lancé après le relevé des
+  // plateformes), on ne l'envoie pas une deuxième fois. Un lancement à la main l'envoie toujours.
+  const dernierEnvoi = await config('recap_dernier_envoi');
+  if (env.GITHUB_EVENT_NAME === 'schedule' && !DRY && dernierEnvoi === kJ) { console.log('Récap : déjà envoyé pour cette journée'); return; }
   const reglages = (await config('recap_quotidien')) || {};
   const regPf = reglages.plateformes || {};
   const codesPf = {};
@@ -360,6 +364,14 @@ async function main() {
   const t = nodemailer.createTransport({ host: env.SMTP_HOST, port, secure: port === 465, auth: { user: env.SMTP_USER, pass: env.SMTP_PASS } });
   await t.sendMail({ from: env.MAIL_FROM || env.SMTP_USER, to: env.MAIL_TO, subject: sujet, html });
   console.log('Récap : mail envoyé');
+  if (env.APERCU !== 'true') {
+    const r = await fetch(`${env.SUPABASE_URL}/rest/v1/app_config?on_conflict=key`, {
+      method: 'POST',
+      headers: { apikey: env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' },
+      body: JSON.stringify({ key: 'recap_dernier_envoi', value: JSON.stringify(kJ) }),
+    });
+    if (!r.ok) console.log('Récap : envoi non mémorisé (HTTP ' + r.status + ')');
+  }
 }
 
 main().catch((e) => { console.error('Récap : échec — ' + (e && e.message ? e.message : e)); process.exit(1); });
