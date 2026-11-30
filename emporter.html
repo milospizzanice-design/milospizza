@@ -6679,14 +6679,16 @@ function printEngine() {
   .qa-av b{display:block;font-family:var(--fi);font-weight:600;font-size:calc(7.5pt * var(--z));letter-spacing:.14em;text-transform:uppercase;color:var(--rouge);margin-top:calc(1.6mm * var(--z))}
   .qa-merci{font-family:var(--ft);font-style:italic;font-weight:600;font-size:calc(12pt * var(--z));color:var(--rouge);margin-top:calc(3.5mm * var(--z))}
   /* Flyer (30/11/2026) — lisibilité : tailles minimales, noms et prix en gras, descriptions plus foncées et droites */
-  .fl .b-it .n{font-size:max(8.5pt,calc(9.5pt * var(--s)));font-weight:700;letter-spacing:.05em}
-  .fl .b-it .p{font-weight:700;font-size:max(9.5pt,calc(12.5pt * var(--s)))}
-  .fl .b-it .d{font-family:var(--fi);font-style:normal;color:var(--texte);font-size:max(8.5pt,calc(9.5pt * var(--s)));line-height:1.3;padding-right:calc(6mm * var(--s))}
-  .fl .b-cat .t{font-size:max(14pt,calc(20pt * var(--s)))}
+  .fl .b-it .n{font-size:max(7.5pt,calc(9.5pt * var(--s)));font-weight:700;letter-spacing:.05em}
+  .fl .b-it .p{font-weight:700;font-size:max(8.5pt,calc(12.5pt * var(--s)))}
+  .fl .b-it .d{font-family:var(--fi);font-style:normal;color:var(--texte);font-size:max(7.5pt,calc(9.5pt * var(--s)));line-height:1.3;padding-right:calc(6mm * var(--s))}
+  .fl .b-cat .t{font-size:max(12pt,calc(20pt * var(--s)))}
+  .b-duo{display:grid;grid-template-columns:1fr 1fr;column-gap:6mm}
+  .b-it .dq{font-family:var(--fi);font-size:max(7pt,calc(8pt * var(--s)));color:var(--brun);margin-left:1.4mm;white-space:nowrap}
   .fl .b-it{padding:calc(1.1mm * var(--s)) 0}
   .fl .b-cat{padding:calc(3.5mm * var(--s)) 0 calc(1.8mm * var(--s))}
   .fl .b-sub{font-size:max(7pt,calc(7pt * var(--s)))}
-  .fl .b-cat .st{font-size:max(8pt,calc(10pt * var(--s)))}
+  .fl .b-cat .st{font-size:max(7.5pt,calc(10pt * var(--s)))}
   .bdg{display:inline-block;margin-left:1.6mm;padding:.35mm 1.4mm;border-radius:1mm;background:var(--rouge);color:#fff;font-family:var(--fi);font-weight:700;font-size:max(6pt,calc(6.5pt * var(--s)));letter-spacing:.08em;text-transform:uppercase;line-height:1.35;white-space:nowrap}
   .bdg.v{background:var(--vert)}
   .fl-vol{display:flex;flex-direction:column}
@@ -6739,7 +6741,12 @@ function printEngine() {
     out.push({keep:true, html:`<div class="b-cat"><div class="t">${esc(sec.title)}</div>${orn()}${sec.subtitle?`<div class="st">${esc(sec.subtitle)}</div>`:''}</div>`});
     sec.groups.forEach(gr => {
       if (gr.sub) out.push({keep:true, html:`<div class="b-sub">${esc(gr.sub)}</div>`});
-      gr.items.forEach(it => out.push({keep:false, html:`<div class="b-it"><div class="r"><span class="n">${esc(it.name)}</span>${it.badge ? `<span class="bdg${it.badgeV ? ' v' : ''}">${esc(it.badge)}</span>` : ''}<span class="dots"></span><span class="p">${esc(it.price)}</span></div>${it.desc?`<div class="d">${esc(it.desc)}</div>`:''}</div>`}));
+      // court = 2 colonnes : la petite description (33cl, 50cl…) se met à côté du nom
+      const itHtml = (it, court) => `<div class="b-it"><div class="r"><span class="n">${esc(it.name)}</span>${court && it.desc ? `<span class="dq">${esc(it.desc)}</span>` : ''}${it.badge ? `<span class="bdg${it.badgeV ? ' v' : ''}">${esc(it.badge)}</span>` : ''}<span class="dots"></span><span class="p">${esc(it.price)}</span></div>${it.desc && !court ? `<div class="d">${esc(it.desc)}</div>` : ''}</div>`;
+      // Flyer (30/11/2026) : un groupe sans vraie description (boissons, softs…) se met sur 2 colonnes pour gagner de la place
+      if (D.fmt === 'trifold' && gr.items.length >= 2 && gr.items.every(it => String(it.desc || '').length <= 15)) {
+        out.push({keep:false, html:`<div class="b-duo">${gr.items.map(it => itHtml(it, true)).join('')}</div>`});
+      } else gr.items.forEach(it => out.push({keep:false, html:itHtml(it, false)}));
     });
     return out;
   }
