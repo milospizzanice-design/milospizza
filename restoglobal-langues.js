@@ -151,6 +151,7 @@
       add(it,'name','nom_plat',ctx+(it.subcat?' › '+it.subcat:''),'item:'+it.id+':name');
       add(it,'desc','description',ctx+' — '+RGL.fr(it,'name'),'item:'+it.id+':desc');
       (it.priceVariants||[]).forEach(function(v,i){add(v,'label','variante',RGL.fr(it,'name'),'item:'+it.id+':var'+i);});
+      if(Array.isArray(it.priceVariantsEmporter))it.priceVariantsEmporter.forEach(function(v,i){add(v,'label','variante',RGL.fr(it,'name'),'item:'+it.id+':varemp'+i);}); // prix multiples à emporter (30/11/2026)
     });
     (d.upsells||[]).forEach(function(u){
       add(u,'title','suggestion','','upsell:'+u.id+':title');
