@@ -1,14 +1,20 @@
 name: Récap quotidien RH + business
-# Chaque nuit à 0 h UTC = 1 h à Paris en hiver (2 h en été). GitHub peut retarder le lancement de quelques minutes.
-# Lancement à la main : onglet Actions › « Récap quotidien RH + business » › Run workflow.
+# Lancement normal : par le relevé de nuit des plateformes (vers 0 h 45, sur l'ordinateur du restaurant), qui lance
+# ce workflow une fois les ventes Deliveroo / Delicity enregistrées.
+# Secours : chaque nuit à 1 h 30 UTC (2 h 30 à Paris en hiver) — n'envoie rien si le récap de la journée est déjà parti.
+# Lancement à la main : onglet Actions › « Récap quotidien RH + business » › Run workflow (envoie toujours).
 # Dépôt public : le script n'écrit aucun chiffre dans le journal (voir scripts/recap-quotidien.js).
 on:
   schedule:
-    - cron: '0 0 * * *'
+    - cron: '30 1 * * *'
   workflow_dispatch:
     inputs:
       date:
         description: "Journée à récapituler (AAAA-MM-JJ), vide = la veille"
+        required: false
+      apercu:
+        description: "Aperçu (objet du mail préfixé « Aperçu »)"
+        type: boolean
         required: false
 
 permissions:
@@ -28,6 +34,7 @@ jobs:
         env:
           TZ: Europe/Paris
           DATE_RECAP: ${{ github.event.inputs.date }}
+          APERCU: ${{ github.event.inputs.apercu }}
           HIBOUTIK_ACCOUNT: ${{ secrets.HIBOUTIK_ACCOUNT }}
           HIBOUTIK_LOGIN: ${{ secrets.HIBOUTIK_LOGIN }}
           HIBOUTIK_API_KEY: ${{ secrets.HIBOUTIK_API_KEY }}
