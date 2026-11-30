@@ -29,17 +29,22 @@ const FAMILLES_DEFAUT = [
   ['desserts', 'dessert|douceur|glace|tiramis|brulee|cookie|chausson|haagen|\\bben\\b|mousse|panna|gourmand'],
   ['boissons', 'boisson|soft|alcool|biere|\\bvins?\\b|cocktail|\\bchaud|\\bcafe\\b|expresso|cappuccino|capuccino|noisette|deca|\\bthe\\b|\\beaux?\\b|coca|perrier|pellegrino|vittel|ice tea|fuze|orangina|sprite|\\bjus\\b|limonade|prosecco|champagne|moretti|heineken|corona|monaco|spritz|ricard|\\bgin\\b|vodka|rhum|whisk|glenfiddich|jack|limoncello|amaretto|martini|sirop|lambrusco|valpolicella|chardonnay|bastide|bailli|estandon|ecume|cotes? du rhone|fut\\b|diplomatico|liqueur'],
   ['panuozzos', 'panuozz'],
-  ['entrees', 'entree|salade|bowl|apero|camembert|commencer|focaccia|charcuterie|stracciatella|parmigiano'],
   ['pizzas', 'pizz|calzone|\\bmini'],
+  ['entrees', 'entree|salade|bowl|apero|camembert|commencer|focaccia|charcuterie|stracciatella|parmigiano'],
 ];
 const LIBELLES_FAMILLES = { pizzas: 'Pizzas', formules: 'Formules', panuozzos: 'Panuozzos', entrees: 'Entrées & camemberts', desserts: 'Desserts', boissons: 'Boissons', supplements: 'Suppléments', autres: 'Autres' };
 
+// Lignes qui ne sont pas des plats : remises, promotions, articles libres, bases à 0 € (choix d'une formule)…
+const HORS_PRODUITS_DEFAUT = '^(produit inconnu|divers|remise|promo|offert|reduction)|^base\\b';
 function reglesFamilles(reglages) {
   const src = Array.isArray(reglages && reglages.familles) && reglages.familles.length ? reglages.familles : FAMILLES_DEFAUT;
-  return src.map(([f, motif]) => [f, new RegExp(motif, 'i')]);
+  const r = src.map(([f, motif]) => [f, new RegExp(motif, 'i')]);
+  r.horsProduits = new RegExp((reglages && reglages.hors_produits) || HORS_PRODUITS_DEFAUT, 'i');
+  return r;
 }
 // Famille d'un article : d'abord d'après sa catégorie (caisse, fiche ou plateforme), sinon d'après son nom.
 function famille(regles, categorie, nom) {
+  if (regles.horsProduits && regles.horsProduits.test(sansAccents(nom).trim())) return 'autres';
   const c = sansAccents(categorie).toLowerCase();
   if (c) for (const [f, re] of regles) if (re.test(c)) return f;
   const n = sansAccents(nom).toLowerCase();
@@ -85,7 +90,7 @@ function journee(ventes, plateformesJour, ctx) {
       const k = nomLisible(l.nom); const s = j.supplements[k] || (j.supplements[k] = { qte: 0, ca: 0 }); s.qte += qte; s.ca += ca;
     } else {
       const cle = (fiche && fiche.code) || cleProduit(l.nom);
-      const p = j.produits[cle] || (j.produits[cle] = { nom: (fiche && fiche.nom) ? nomLisible(fiche.nom) : nomLisible(l.nom), famille: fam, qte: 0, ca: 0 });
+      const p = j.produits[cle] || (j.produits[cle] = { cle, nom: (fiche && fiche.nom) ? nomLisible(fiche.nom) : nomLisible(l.nom), famille: fam, qte: 0, ca: 0 });
       p.qte += qte; p.ca += ca;
     }
     j.familles[fam] = (j.familles[fam] || 0) + qte;
@@ -208,7 +213,7 @@ function rendu(jours, opts) {
 
   // 5) Produits : volumes par famille et ratios
   html += `<h3 style="margin:18px 0 4px">Ce qui a été vendu</h3>`;
-  const fams = ['pizzas', 'formules', 'panuozzos', 'entrees', 'desserts', 'boissons', 'supplements', 'autres'].filter((f) => jours.some((x) => x.j.familles[f]));
+  const fams = ['pizzas', 'formules', 'panuozzos', 'entrees', 'desserts', 'boissons', 'supplements'].filter((f) => jours.some((x) => x.j.familles[f]));
   const ratio = (j, f) => { const pz = (j.familles.pizzas || 0) + (j.familles.formules || 0); return pz ? pct((j.familles[f] || 0) / pz) : '—'; };
   html += table(`<tr><th ${thg}>Restaurant</th>${fams.map((f) => `<th ${th}>${LIBELLES_FAMILLES[f]}</th>`).join('')}<th ${th}>Desserts / pizza</th><th ${th}>Boissons / pizza</th><th ${th}>Suppl. / pizza</th></tr>`,
     jours.concat(jours.length > 1 ? [{ restoId: null, j: totJ }] : []).map((x) => `<tr><td ${tdg}>${x.restoId ? esc(nomResto(x.restoId)) : '<b>Total</b>'}</td>${fams.map((f) => `<td ${td}>${x.j.familles[f] || 0}</td>`).join('')}<td ${td}>${ratio(x.j, 'desserts')}</td><td ${td}>${ratio(x.j, 'boissons')}</td><td ${td}>${ratio(x.j, 'supplements')}</td></tr>`));
@@ -216,18 +221,18 @@ function rendu(jours, opts) {
   // 6) Classement des pizzas (tous restaurants), puis détail desserts / boissons / suppléments
   const classement = (filtre, max) => Object.values(totJ.produits).filter((p) => filtre(p.famille)).sort((a, b) => b.qte - a.qte || b.ca - a.ca).slice(0, max);
   const totalPizzas = (totJ.familles.pizzas || 0) + (totJ.familles.formules || 0);
-  const parResto = (cle, fam) => jours.map((x) => { const p = Object.entries(x.j.produits).find(([k, v]) => v.nom === cle && v.famille === fam); return p ? p[1].qte : 0; });
+  const parResto = (cle, fam) => jours.map((x) => { const p = Object.values(x.j.produits).find((v) => v.cle === cle && v.famille === fam); return p ? p.qte : 0; });
   const top = classement((f) => f === 'pizzas' || f === 'formules', 30);
   if (top.length) {
     html += `<h3 style="margin:18px 0 4px">Classement des pizzas</h3>`;
     html += table(`<tr><th ${th}>#</th><th ${thg}>Pizza</th>${jours.length > 1 ? jours.map((x) => `<th ${th}>${esc(nomResto(x.restoId))}</th>`).join('') : ''}<th ${th}>Total</th><th ${th}>Part</th><th ${th}>CA TTC</th></tr>`,
-      top.map((p, i) => `<tr><td ${td}>${i + 1}</td><td ${tdg}>${esc(p.nom)}</td>${jours.length > 1 ? parResto(p.nom, p.famille).map((q) => `<td ${td}>${q || '—'}</td>`).join('') : ''}<td ${td}><b>${p.qte}</b></td><td ${td}>${pct(totalPizzas ? p.qte / totalPizzas : null)}</td><td ${td}>${eur(p.ca)}</td></tr>`));
+      top.map((p, i) => `<tr><td ${td}>${i + 1}</td><td ${tdg}>${esc(p.nom)}</td>${jours.length > 1 ? parResto(p.cle, p.famille).map((q) => `<td ${td}>${q || '—'}</td>`).join('') : ''}<td ${td}><b>${p.qte}</b></td><td ${td}>${pct(totalPizzas ? p.qte / totalPizzas : null)}</td><td ${td}>${eur(p.ca)}</td></tr>`));
   }
   const detail = (titre, fam) => {
     const l = classement((f) => f === fam, 40);
     if (!l.length) return '';
     return `<p style="margin:10px 0 2px"><b>${titre}</b></p>` + table(`<tr><th ${thg}>Article</th>${jours.length > 1 ? jours.map((x) => `<th ${th}>${esc(nomResto(x.restoId))}</th>`).join('') : ''}<th ${th}>Total</th><th ${th}>CA TTC</th></tr>`,
-      l.map((p) => `<tr><td ${tdg}>${esc(p.nom)}</td>${jours.length > 1 ? parResto(p.nom, p.famille).map((q) => `<td ${td}>${q || '—'}</td>`).join('') : ''}<td ${td}>${p.qte}</td><td ${td}>${eur(p.ca)}</td></tr>`));
+      l.map((p) => `<tr><td ${tdg}>${esc(p.nom)}</td>${jours.length > 1 ? parResto(p.cle, p.famille).map((q) => `<td ${td}>${q || '—'}</td>`).join('') : ''}<td ${td}>${p.qte}</td><td ${td}>${eur(p.ca)}</td></tr>`));
   };
   html += detail('Desserts', 'desserts') + detail('Entrées & camemberts', 'entrees') + detail('Panuozzos', 'panuozzos') + detail('Boissons', 'boissons');
   const sup = Object.entries(totJ.supplements).sort((a, b) => b[1].qte - a[1].qte);
@@ -246,7 +251,7 @@ function fusion(liste) {
     Object.keys(t.canaux).forEach((c) => { t.canaux[c].ca += j.canaux[c].ca; t.canaux[c].n += j.canaux[c].n; });
     t.livraisonDirecte.ca += j.livraisonDirecte.ca; t.livraisonDirecte.n += j.livraisonDirecte.n;
     Object.entries(j.plateformes).forEach(([pf, p]) => { const q = t.plateformes[pf] || (t.plateformes[pf] = { ca: 0, n: 0, net: 0, netReel: true, horsCaisse: false, sources: {}, canaux: {} }); q.ca += p.ca; q.n += p.n; q.net += p.net; q.netReel = q.netReel && p.netReel; q.horsCaisse = q.horsCaisse || p.horsCaisse; });
-    Object.entries(j.produits).forEach(([k, p]) => { const key = p.famille + '|' + p.nom; const q = t.produits[key] || (t.produits[key] = { nom: p.nom, famille: p.famille, qte: 0, ca: 0 }); q.qte += p.qte; q.ca += p.ca; });
+    Object.values(j.produits).forEach((p) => { const key = p.famille + '|' + p.cle; const q = t.produits[key] || (t.produits[key] = { cle: p.cle, nom: p.nom, famille: p.famille, qte: 0, ca: 0 }); q.qte += p.qte; q.ca += p.ca; });
     Object.entries(j.supplements).forEach(([k, s]) => { const q = t.supplements[k] || (t.supplements[k] = { qte: 0, ca: 0 }); q.qte += s.qte; q.ca += s.ca; });
     Object.entries(j.familles).forEach(([f, n]) => { t.familles[f] = (t.familles[f] || 0) + n; });
   });
