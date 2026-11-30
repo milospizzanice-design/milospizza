@@ -10,6 +10,10 @@ on:
       date:
         description: "Journée à récapituler (AAAA-MM-JJ), vide = la veille"
         required: false
+      apercu:
+        description: "Aperçu (objet du mail préfixé « Aperçu »)"
+        type: boolean
+        required: false
 
 permissions:
   contents: read
@@ -28,6 +32,7 @@ jobs:
         env:
           TZ: Europe/Paris
           DATE_RECAP: ${{ github.event.inputs.date }}
+          APERCU: ${{ github.event.inputs.apercu }}
           HIBOUTIK_ACCOUNT: ${{ secrets.HIBOUTIK_ACCOUNT }}
           HIBOUTIK_LOGIN: ${{ secrets.HIBOUTIK_LOGIN }}
           HIBOUTIK_API_KEY: ${{ secrets.HIBOUTIK_API_KEY }}

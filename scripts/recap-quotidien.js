@@ -14,12 +14,16 @@
 //   MAIL_FROM (facultatif, défaut SMTP_USER), MAIL_TO   (destinataires séparés par des virgules)
 //
 // Réglages facultatifs dans app_config, clé « recap_quotidien » (JSON) :
-//   {"magasins":{"<restaurant_id>":<store_id Hiboutik>}, "plateformes":{"motif":"uber|deliveroo","commission":0.30},
+//   {"magasins":{"<restaurant_id>":<store_id Hiboutik>},
+//    "plateformes":{"codes":{"<moyen de paiement caisse>":"<plateforme>"}, "noms":{"<plateforme>":"<libellé>"},
+//                   "taux":{"<plateforme>":0.30}},   ← taux de frais estimé quand le net réel n'est pas connu
+//    "familles":[["<famille>","<motif>"], …],         ← voir scripts/rapport-ventes.js
 //    "coef_charges":1.45, "majoration_conges_payes":0.10, "duree_max_jour_h":10, "duree_max_semaine_h":48}
 //   « coef_charges » sert pour les salariés dont la fiche n'a pas son propre coefficient (colonne employees.coef_charges,
 //   = (brut + charges patronales) ÷ brut, lu sur le bulletin). « majoration_conges_payes » ajoute le coût des congés
 //   payés acquis pendant les heures travaillées (10 % par défaut, 0 pour ne pas en tenir compte).
 //   Sans « magasins », les magasins Hiboutik sont rapprochés des restaurants par leur nom.
+// Ventes des plateformes non saisies en caisse : table ventes_plateformes (relevé de nuit des back-offices).
 // Coûts des fiches : app_config « couts_fiches » ({restaurant_id: {code fiche: {cout, emb, incomplet}}}), publiés par
 // l'admin à chaque ouverture de Recettes (même calcul que l'écran).
 //
@@ -44,6 +48,7 @@ function chargerRG() {
   return ctx.RG;
 }
 const RG = chargerRG();
+const RV = require('./rapport-ventes.js');
 
 // ── Accès aux données ────────────────────────────────────────────────────────────────────────────────────
 async function sb(table, query) {
@@ -111,45 +116,6 @@ const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toL
 
 // ── Ventes Hiboutik ──────────────────────────────────────────────────────────────────────────────────────
 const diagnostics = new Set();
-function lireVente(s) {
-  const total = num(s.total, s.sale_total, s.total_gross);
-  if (total == null) diagnostics.add('Ventes Hiboutik : montant introuvable (champs : ' + Object.keys(s).slice(0, 25).join(', ') + ')');
-  const ht = num(s.total_without_taxes, s.without_taxes_total, s.total_net);
-  return {
-    total: total || 0,
-    ht,
-    paiement: String(s.payment || s.payment_type || ''),
-    emporter: s.takeaway == null ? null : !(s.takeaway === 0 || s.takeaway === '0' || s.takeaway === false),
-  };
-}
-async function ventesJour(storeId, d) {
-  const brut = await hib(`/closed_sales/${storeId}/${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}/`);
-  return (Array.isArray(brut) ? brut : []).map(lireVente);
-}
-function synthese(ventes, motifPlateforme, commission) {
-  const s = { ca: 0, ht: 0, htConnu: true, tickets: 0, surPlace: 0, emporter: 0, canalConnu: false, plateformes: {}, paiements: {} };
-  ventes.forEach((v) => {
-    s.ca += v.total;
-    if (v.ht == null) s.htConnu = false; else s.ht += v.ht;
-    if (v.total > 0) s.tickets++;
-    if (v.emporter != null) { s.canalConnu = true; if (v.emporter) s.emporter += v.total; else s.surPlace += v.total; }
-    const p = v.paiement || '?';
-    s.paiements[p] = (s.paiements[p] || 0) + v.total;
-    if (motifPlateforme.test(p)) s.plateformes[p] = (s.plateformes[p] || 0) + v.total;
-  });
-  s.caPlateformes = Object.values(s.plateformes).reduce((a, b) => a + b, 0);
-  s.fraisPlateformes = s.caPlateformes * commission;
-  s.panier = s.tickets ? s.ca / s.tickets : null;
-  return s;
-}
-async function produitsVendus(storeId, d) {
-  const brut = await hib(`/products_sold/${storeId}/${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}/`);
-  return (Array.isArray(brut) ? brut : []).map((l) => ({
-    product_id: l.product_id,
-    quantite: num(l.quantity, l.qty, l.quantity_sold) || 0,
-    ca: num(l.total, l.item_total_gross, l.total_gross, l.sold_total),
-  }));
-}
 
 // ── Programme ────────────────────────────────────────────────────────────────────────────────────────────
 async function main() {
@@ -170,8 +136,14 @@ async function main() {
   console.log('Récap : chargement des réglages et de la base');
 
   const reglages = (await config('recap_quotidien')) || {};
-  const commission = num((reglages.plateformes || {}).commission) ?? 0.30;
-  const motifPlateforme = new RegExp((reglages.plateformes || {}).motif || 'uber|deliveroo', 'i');
+  const regPf = reglages.plateformes || {};
+  const codesPf = {};
+  Object.entries(Object.assign({ UBER: 'uber', DELIVEROO: 'deliveroo', DELICITY: 'delicity' }, regPf.codes || {})).forEach(([k, v]) => { codesPf[String(k).toUpperCase()] = v; });
+  const nomsPf = Object.assign({ uber: 'Uber Eats', deliveroo: 'Deliveroo', delicity: 'Delicity' }, regPf.noms || {});
+  const tauxPf = Object.assign({}, regPf.taux || {});
+  if (regPf.commission != null) Object.values(codesPf).forEach((pf) => { if (tauxPf[pf] === undefined) tauxPf[pf] = num(regPf.commission); });
+  const nomPlateforme = (pf) => nomsPf[pf] || pf;
+  const regles = RV.reglesFamilles(reglages);
   const coefCharges = num(reglages.coef_charges) ?? 1;
   const majCP = num(reglages.majoration_conges_payes) ?? 0.10;
   const maxJourH = num(reglages.duree_max_jour_h) ?? 10;
@@ -201,46 +173,83 @@ async function main() {
   // ── Business ────────────────────────────────────────────────────────────────────────────────────────────
   console.log('Récap : ventes Hiboutik');
   const debutMois = new Date(J.getFullYear(), J.getMonth(), 1, 12);
+  const kDebutMois = cle(debutMois);
+  const kDebutMoisPrec = cle(new Date(J.getFullYear(), J.getMonth() - 1, 1, 12));
+  const kJMoisPrec = cle(new Date(J.getFullYear(), J.getMonth() - 1, Math.min(J.getDate(), new Date(J.getFullYear(), J.getMonth(), 0).getDate()), 12));
+
+  // Fiches recettes : produits de caisse rattachés, noms des plats, catégories, coûts publiés par l'admin.
+  const couts = (await config('couts_fiches')) || null;
+  const mapping = (await sb('hiboutik_mapping', 'select=hiboutik_product_id,hiboutik_nom,hiboutik_categorie,produit_vendu_code,confirmed,ignore')) || [];
+  const fiches = ((await sb('produits_vendus', 'select=code,nom,categorie,actif')) || []).filter((f) => f.actif !== false);
+  const ficheParCodeMap = {}; fiches.forEach((f) => { ficheParCodeMap[f.code] = f; });
+  const fichePourProduit = {}; const ficheParCle = {};
+  mapping.forEach((m) => {
+    if (m.confirmed && !m.ignore && m.produit_vendu_code) {
+      fichePourProduit[m.hiboutik_product_id] = m.produit_vendu_code;
+      const k = RV.cleProduit(m.hiboutik_nom); if (k && !ficheParCle[k]) ficheParCle[k] = m.produit_vendu_code;
+    }
+  });
+  fiches.forEach((f) => { const k = RV.cleProduit(f.nom); if (k && !ficheParCle[k]) ficheParCle[k] = f.code; });
+  const ficheParCode = (code) => { const f = ficheParCodeMap[code]; return f ? { code: f.code, nom: f.nom, categorie: f.categorie } : null; };
+  const fichePourNom = (nom) => { const c = ficheParCle[RV.cleProduit(nom)]; return c ? ficheParCode(c) : null; };
+  const coutFichePour = (restoId) => (code) => {
+    if (!couts) return null;
+    const c = (couts[restoId] || {})[code] || Object.values(couts).map((x) => (x && typeof x === 'object' ? x[code] : null)).find(Boolean);
+    return c && num(c.cout) != null ? num(c.cout) : null;
+  };
+
+  // Ventes des plateformes relevées hors caisse (mois en cours + mois précédent, pour l'origine des commandes).
+  let ventesPf = [];
+  try { ventesPf = (await sb('ventes_plateformes', `select=jour,restaurant_id,plateforme,ref,commandes,canal,source,ca_ttc,net,lignes&jour=gte.${kDebutMoisPrec}&jour=lte.${kJ}`)) || []; }
+  catch (e) { diagnostics.add('Table ventes_plateformes illisible : ventes des plateformes hors caisse non comptées'); }
+  const pfDuJour = (restoId, k) => ventesPf.filter((r) => r.restaurant_id === restoId && String(r.jour).slice(0, 10) === k);
+  // CA hors caisse d'une journée : plateformes relevées dont aucune vente n'est dans la caisse ce jour-là.
+  const horsCaisse = (restoId, k, ventesCaisse) => {
+    const enCaisse = new Set(ventesCaisse.map((v) => codesPf[String(v.payment || '').toUpperCase()]).filter(Boolean));
+    return pfDuJour(restoId, k).filter((r) => !enCaisse.has(r.plateforme)).reduce((a, r) => a + (num(r.ca_ttc) || 0), 0);
+  };
+
+  const ventesBrutes = async (storeId, d) => { const b = await hib(`/closed_sales/${storeId}/${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}/`); return Array.isArray(b) ? b : []; };
+  const caCaisse = (ventes) => ventes.reduce((a, v) => a + (num(v.total) || 0), 0);
   const business = [];
   for (const [restoId, storeId] of Object.entries(magasins)) {
-    const jour = synthese(await ventesJour(storeId, J), motifPlateforme, commission);
-    const jourN1 = synthese(await ventesJour(storeId, J1), motifPlateforme, commission);
+    const brutJ = await ventesBrutes(storeId, J);
+    // Détail de chaque vente (articles, catégories, options) pour le classement et les ratios.
+    const ventes = [];
+    for (const v of brutJ) {
+      const d = await hib(`/sales/${v.sale_id}/`);
+      const det = Array.isArray(d) ? d[0] : d;
+      const lignes = ((det && det.line_items) || []).map((l) => ({
+        nom: l.product_model || l.product_model_short || ('#' + l.product_id),
+        categorie: l.category_name || ((mapping.find((m) => m.hiboutik_product_id === l.product_id) || {}).hiboutik_categorie) || null,
+        qte: num(l.quantity) || 0,
+        ca: num(l.item_total_gross, num(l.product_price) != null ? num(l.product_price) * (num(l.quantity) || 0) : null) || 0,
+        code: fichePourProduit[l.product_id] || null,
+        options: (Array.isArray(l.modifiers) ? l.modifiers : []).map((m) => ({ nom: m.modifier_label, prix: num(m.modifier_price) })),
+      }));
+      ventes.push({ vente: v, lignes });
+    }
+    const j = RV.journee(ventes, pfDuJour(restoId, kJ), { codes: codesPf, regles, ficheParCode, fichePourNom, coutFiche: coutFichePour(restoId), taux: tauxPf });
+    const brutN1 = await ventesBrutes(storeId, J1);
     let mois = 0, moisN1 = 0;
     for (let d = new Date(debutMois); cle(d) <= kJ; d = plusJours(d, 1)) {
-      mois += synthese(await ventesJour(storeId, d), motifPlateforme, commission).ca;
+      const k = cle(d);
+      const v = k === kJ ? brutJ : await ventesBrutes(storeId, d);
+      mois += caCaisse(v) + horsCaisse(restoId, k, v);
       const dN1 = new Date(d.getFullYear() - 1, d.getMonth(), d.getDate(), 12);
-      if (dN1.getMonth() === d.getMonth()) moisN1 += synthese(await ventesJour(storeId, dN1), motifPlateforme, commission).ca;
+      if (dN1.getMonth() === d.getMonth()) moisN1 += caCaisse(await ventesBrutes(storeId, dN1));
     }
-    business.push({ restoId, storeId, jour, jourN1, mois, moisN1 });
-  }
-
-  // Marge matière : produits vendus × coût de leur fiche (rattachement des produits de caisse dans l'admin).
-  console.log('Récap : marge matière');
-  const couts = (await config('couts_fiches')) || null;
-  const mapping = (await sb('hiboutik_mapping', 'select=hiboutik_product_id,produit_vendu_code,confirmed,ignore')) || [];
-  const fichePourProduit = {};
-  mapping.forEach((m) => { if (m.confirmed && !m.ignore && m.produit_vendu_code) fichePourProduit[m.hiboutik_product_id] = m.produit_vendu_code; });
-  for (const b of business) {
-    const lignes = await produitsVendus(b.storeId, J);
-    let coutMatiere = 0, caCouvert = 0, caLignes = 0, qteCouverte = 0, qteTotale = 0;
-    lignes.forEach((l) => {
-      qteTotale += l.quantite; if (l.ca != null) caLignes += l.ca;
-      const code = fichePourProduit[l.product_id];
-      // coûts rangés par restaurant (compositions propres à chacun) ; à défaut, ceux d'un autre restaurant
-      const parResto = couts && (couts[b.restoId] || {});
-      const c = code && couts && (parResto[code] || Object.values(couts).map((x) => x && typeof x === 'object' ? x[code] : null).find(Boolean));
-      if (c && num(c.cout) != null) {
-        coutMatiere += l.quantite * num(c.cout);
-        qteCouverte += l.quantite; if (l.ca != null) caCouvert += l.ca;
-      }
+    // Origine des commandes : mois en cours vs même période du mois précédent.
+    const sources = {};
+    ventesPf.filter((r) => r.restaurant_id === restoId && r.source).forEach((r) => {
+      const k = String(r.jour).slice(0, 10); const key = r.plateforme + '|' + r.source;
+      const o = sources[key] || (sources[key] = { n: 0, ca: 0, caPrec: 0 });
+      if (k >= kDebutMois && k <= kJ) { o.n += num(r.commandes) || 1; o.ca += num(r.ca_ttc) || 0; }
+      else if (k >= kDebutMoisPrec && k <= kJMoisPrec) o.caPrec += num(r.ca_ttc) || 0;
     });
-    b.marge = {
-      dispo: !!couts,
-      coutMatiere,
-      couverture: caLignes > 0 ? caCouvert / caLignes : (qteTotale > 0 ? qteCouverte / qteTotale : null),
-      caCouvert: caLignes > 0 ? caCouvert : null,
-    };
+    business.push({ restoId, storeId, j, caN1: caCaisse(brutN1), ticketsN1: brutN1.filter((v) => num(v.total) > 0).length, mois, moisN1, sources });
   }
+  if (!couts) diagnostics.add('Coûts des fiches pas encore publiés (ouvrir Recettes dans l\'admin) : marge matière non calculée');
 
   // ── RH ──────────────────────────────────────────────────────────────────────────────────────────────────
   console.log('Récap : pointages et absences');
@@ -296,41 +305,32 @@ async function main() {
   const thg = 'style="padding:6px 10px;background:#f4f1ec;text-align:left;font-weight:600"';
   const table = (tete, lignes) => `<table style="border-collapse:collapse;width:100%;font-size:14px;margin:6px 0 14px">${tete}${lignes.join('')}</table>`;
 
-  const tot = business.reduce((a, b) => ({ ca: a.ca + b.jour.ca, caN1: a.caN1 + b.jourN1.ca, mois: a.mois + b.mois, moisN1: a.moisN1 + b.moisN1, tickets: a.tickets + b.jour.tickets, plat: a.plat + b.jour.caPlateformes, frais: a.frais + b.jour.fraisPlateformes }), { ca: 0, caN1: 0, mois: 0, moisN1: 0, tickets: 0, plat: 0, frais: 0 });
+  const tot = business.reduce((a, b) => ({ ca: a.ca + b.j.ca, caN1: a.caN1 + b.caN1, mois: a.mois + b.mois, moisN1: a.moisN1 + b.moisN1 }), { ca: 0, caN1: 0, mois: 0, moisN1: 0 });
   const totMasse = Object.values(masse).reduce((a, b) => a + b, 0);
 
   let html = `<div style="font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#222;max-width:760px">`;
   html += `<h2 style="margin:0 0 4px">${esc(enseigne)}${enseigne ? ' — ' : ''}récap du ${libDate(J)}</h2>`;
-  html += `<p style="margin:0 0 16px;color:#555">CA de la veille <b>${eur(tot.ca)}</b> TTC (${evolHtml(tot.ca, tot.caN1)} vs ${libDate(J1)}) · cumul du mois <b>${eur(tot.mois)}</b> (${evolHtml(tot.mois, tot.moisN1)} vs N-1)</p>`;
+  html += `<p style="margin:0 0 16px;color:#555">CA du jour <b>${eur(tot.ca)}</b> TTC, tous canaux (${evolHtml(tot.ca, tot.caN1)} vs ${libDate(J1)}) · cumul du mois <b>${eur(tot.mois)}</b> (${evolHtml(tot.mois, tot.moisN1)} vs N-1)</p>`;
 
-  html += `<h3 style="margin:18px 0 4px">Chiffre d'affaires</h3>`;
-  html += table(`<tr><th ${thg}>Restaurant</th><th ${th}>CA veille TTC</th><th ${th}>N-1</th><th ${th}>Évol.</th><th ${th}>Mois</th><th ${th}>Mois N-1</th><th ${th}>Évol.</th></tr>`,
-    business.map((b) => `<tr><td ${tdg}>${esc(nomResto(b.restoId))}</td><td ${td}>${eur(b.jour.ca)}</td><td ${td}>${eur(b.jourN1.ca)}</td><td ${td}>${evolHtml(b.jour.ca, b.jourN1.ca)}</td><td ${td}>${eur(b.mois)}</td><td ${td}>${eur(b.moisN1)}</td><td ${td}>${evolHtml(b.mois, b.moisN1)}</td></tr>`));
+  html += `<h3 style="margin:18px 0 4px">Évolution</h3>`;
+  html += table(`<tr><th ${thg}>Restaurant</th><th ${th}>CA du jour TTC</th><th ${th}>N-1</th><th ${th}>Évol.</th><th ${th}>Mois</th><th ${th}>Mois N-1</th><th ${th}>Évol.</th></tr>`,
+    business.map((b) => `<tr><td ${tdg}>${esc(nomResto(b.restoId))}</td><td ${td}>${eur(b.j.ca)}</td><td ${td}>${eur(b.caN1)}</td><td ${td}>${evolHtml(b.j.ca, b.caN1)}</td><td ${td}>${eur(b.mois)}</td><td ${td}>${eur(b.moisN1)}</td><td ${td}>${evolHtml(b.mois, b.moisN1)}</td></tr>`));
 
-  html += `<h3 style="margin:18px 0 4px">Tickets et panier moyen</h3>`;
-  html += table(`<tr><th ${thg}>Restaurant</th><th ${th}>Tickets</th><th ${th}>N-1</th><th ${th}>Panier moyen</th><th ${th}>N-1</th><th ${th}>Sur place</th><th ${th}>À emporter</th></tr>`,
-    business.map((b) => `<tr><td ${tdg}>${esc(nomResto(b.restoId))}</td><td ${td}>${b.jour.tickets}</td><td ${td}>${b.jourN1.tickets}</td><td ${td}>${eur2(b.jour.panier)}</td><td ${td}>${eur2(b.jourN1.panier)}</td><td ${td}>${b.jour.canalConnu ? eur(b.jour.surPlace) : '—'}</td><td ${td}>${b.jour.canalConnu ? eur(b.jour.emporter) : '—'}</td></tr>`));
+  const sourcesMois = {}; business.forEach((b) => { sourcesMois[b.restoId] = b.sources; });
+  html += RV.rendu(business.map((b) => ({ restoId: b.restoId, j: b.j })), { eur, eur2, pct, esc, evolHtml, nomResto, nomPlateforme, table, td, tdg, th, thg, sourcesMois }).html;
 
-  html += `<h3 style="margin:18px 0 4px">Plateformes de livraison (frais de ${pct(commission)} retirés)</h3>`;
-  const lignesPlat = [];
-  business.forEach((b) => Object.entries(b.jour.plateformes).forEach(([p, ca]) => lignesPlat.push(`<tr><td ${tdg}>${esc(nomResto(b.restoId))} · ${esc(p)}</td><td ${td}>${eur(ca)}</td><td ${td}>${pct(b.jour.ca ? ca / b.jour.ca : null)}</td><td style="padding:6px 10px;border-bottom:1px solid #eee;text-align:right;color:#c0392b">− ${eur(ca * commission)}</td><td ${td}><b>${eur(ca * (1 - commission))}</b></td></tr>`)));
-  html += lignesPlat.length
-    ? table(`<tr><th ${thg}>Plateforme</th><th ${th}>CA brut TTC</th><th ${th}>Part du CA</th><th ${th}>Frais</th><th ${th}>Net</th></tr>`, lignesPlat)
-      + `<p style="margin:0 0 8px;color:#555">CA total net des frais de plateformes : <b>${eur(tot.ca - tot.frais)}</b> (au lieu de ${eur(tot.ca)}).</p>`
-    : `<p style="color:#555">Aucune vente plateforme hier.</p>`;
-
-  html += `<h3 style="margin:18px 0 4px">Marge matière (veille)</h3>`;
-  html += table(`<tr><th ${thg}>Restaurant</th><th ${th}>Coût matière</th><th ${th}>Marge brute</th><th ${th}>Taux</th><th ${th}>Ventes couvertes par une fiche</th></tr>`,
+  html += `<h3 style="margin:18px 0 4px">Marge matière</h3>`;
+  html += table(`<tr><th ${thg}>Restaurant</th><th ${th}>Coût matière</th><th ${th}>Marge brute HT</th><th ${th}>Taux de marge</th><th ${th}>Ventes couvertes par une fiche</th></tr>`,
     business.map((b) => {
-      if (!b.marge.dispo) return `<tr><td ${tdg}>${esc(nomResto(b.restoId))}</td><td ${td} colspan="4">coûts des fiches pas encore publiés (ouvrir Recettes dans l'admin)</td></tr>`;
-      const base = b.marge.caCouvert != null ? b.marge.caCouvert / 1.1 : null; // HT approximé (TVA 10 %) sur la part couverte
-      return `<tr><td ${tdg}>${esc(nomResto(b.restoId))}</td><td ${td}>${eur(b.marge.coutMatiere)}</td><td ${td}>${base != null ? eur(base - b.marge.coutMatiere) : '—'}</td><td ${td}>${base ? pct((base - b.marge.coutMatiere) / base) : '—'}</td><td ${td}>${pct(b.marge.couverture)}</td></tr>`;
+      if (!couts) return `<tr><td ${tdg}>${esc(nomResto(b.restoId))}</td><td ${td} colspan="4">coûts des fiches pas encore publiés</td></tr>`;
+      const base = b.j.caCouvert / 1.1; // HT approximé (TVA 10 %) sur la part couverte par une fiche
+      return `<tr><td ${tdg}>${esc(nomResto(b.restoId))}</td><td ${td}>${eur(b.j.coutMatiere)}</td><td ${td}>${base ? eur(base - b.j.coutMatiere) : '—'}</td><td ${td}>${base ? pct((base - b.j.coutMatiere) / base) : '—'}</td><td ${td}>${pct(b.j.caArticles ? b.j.caCouvert / b.j.caArticles : null)}</td></tr>`;
     }));
 
   html += `<h3 style="margin:18px 0 4px">Masse salariale (veille)</h3>`;
   html += totMasse > 0
     ? table(`<tr><th ${thg}>Restaurant</th><th ${th}>Masse salariale</th><th ${th}>Ratio / CA HT</th></tr>`,
-      Object.entries(masse).map(([r, m]) => { const b = business.find((x) => x.restoId === r); const caHt = b ? (b.jour.htConnu ? b.jour.ht : b.jour.ca / 1.1) : null; return `<tr><td ${tdg}>${esc(nomResto(r))}</td><td ${td}>${eur(m)}</td><td ${td}>${caHt ? pct(m / caHt) : '—'}</td></tr>`; }))
+      Object.entries(masse).map(([r, m]) => { const b = business.find((x) => x.restoId === r); const caHt = b ? b.j.ca / 1.1 : null; return `<tr><td ${tdg}>${esc(nomResto(r))}</td><td ${td}>${eur(m)}</td><td ${td}>${caHt ? pct(m / caHt) : '—'}</td></tr>`; }))
     : (Object.keys(parEmp).length ? '' : '<p style="color:#555">Aucune heure pointée.</p>');
   if (sansTaux) html += `<p style="color:#b35c00;margin:0 0 8px">${sansTaux} salarié(s) ayant travaillé n'ont pas de taux horaire dans leur fiche : masse salariale ${totMasse > 0 ? 'incomplète' : 'non calculable'}.</p>`;
 
@@ -349,9 +349,9 @@ async function main() {
     .concat(demAco.map((d) => `Acompte — ${esc(nomEmp(d.employee_id))} : ${eur(num(d.montant))} souhaité le ${frDate(d.date_souhaitee)}`)));
 
   if (diagnostics.size) html += `<p style="margin:20px 0 0;padding:8px 10px;background:#fff6e5;color:#8a5300;font-size:12px"><b>À régler :</b><br>${[...diagnostics].map(esc).join('<br>')}</p>`;
-  html += `<p style="margin:20px 0 0;color:#999;font-size:11px">N-1 = même jour de semaine il y a 52 semaines. CA d'après la caisse (ventes clôturées). Marge sur les produits rattachés à une fiche recette, HT estimé à 10 %. Masse salariale = heures pointées × taux horaire${majCP ? ' × ' + String(1 + majCP).replace('.', ',') + ' (congés payés)' : ''} × coefficient de charges de chaque salarié${coefCharges !== 1 ? ' (à défaut ' + String(coefCharges).replace('.', ',') + ')' : ''}.</p></div>`;
+  html += `<p style="margin:20px 0 0;color:#999;font-size:11px">N-1 = même jour de semaine il y a 52 semaines, d'après la caisse seule. CA = caisse (ventes clôturées) + commandes plateformes relevées dans les back-offices et non saisies en caisse. Livraison directe = vente de caisse avec une adresse de livraison ; sur place = vente avec couverts non marquée à emporter. Marge sur les articles rattachés à une fiche recette, HT estimé à 10 %. Masse salariale = heures pointées × taux horaire${majCP ? ' × ' + String(1 + majCP).replace('.', ',') + ' (congés payés)' : ''} × coefficient de charges de chaque salarié${coefCharges !== 1 ? ' (à défaut ' + String(coefCharges).replace('.', ',') + ')' : ''}.</p></div>`;
 
-  const sujet = `${enseigne ? enseigne + ' — ' : ''}Récap du ${libDate(J)} : ${eur(tot.ca)} (${(() => { const e = evol(tot.ca, tot.caN1); return e == null ? 'N-1 n.c.' : (e >= 0 ? '+' : '') + pct(e) + ' vs N-1'; })()})`;
+  const sujet = `${env.APERCU === 'true' ? '[Aperçu] ' : ''}${enseigne ? enseigne + ' — ' : ''}Récap du ${libDate(J)} : ${eur(tot.ca)} (${(() => { const e = evol(tot.ca, tot.caN1); return e == null ? 'N-1 n.c.' : (e >= 0 ? '+' : '') + pct(e) + ' vs N-1'; })()})`;
   console.log(`Récap : mail prêt (${appelsHiboutik} appels Hiboutik)`);
 
   if (DRY) { fs.writeFileSync(DRY, `<!-- ${esc(sujet)} -->\n` + html); console.log('Récap : aperçu écrit (aucun envoi)'); return; }
