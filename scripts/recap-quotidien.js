@@ -317,7 +317,7 @@ async function main() {
   const nouveau = (id) => ({
     id, nom: nomResto(id), ca: 0, ht: 0, commandes: 0, enc: {}, plat: {}, familles: {},
     emporter: 0, surPlace: 0, canalConnu: false, caisse: 0, caisseN1: 0, mois: 0, moisN1: 0,
-    matiere: { cout: 0, caCouvert: 0, caProduits: 0, dispo: !!couts }, masse: 0, salaries: [],
+    matiere: { cout: 0, caCouvert: 0, caProduits: 0, qteCouverte: 0, qteTotale: 0, caManquant: false, dispo: !!couts }, masse: 0, salaries: [], autres: {},
   });
   ids.forEach((id) => { R[id] = nouveau(id); });
   const ajEnc = (r, k, x) => { r.enc[k] = (r.enc[k] || 0) + x; };
@@ -326,8 +326,13 @@ async function main() {
     let f = famille(cat, nom);
     if (f === 'Autres') f = famille(categorieCarte(nom), nom); // ex. « Recommandations du Chef » : on regarde la carte
     if (f) r.familles[f] = (r.familles[f] || 0) + q;
+    if (f === 'Autres') { const n = String(nom || '?').trim(); r.autres[n] = (r.autres[n] || 0) + q; }
   };
-  const ajMatiere = (r, code, q, ca) => { const c = coutFiche(r.id, code); if (ca != null) r.matiere.caProduits += ca; if (c != null) { r.matiere.cout += q * c; if (ca != null) r.matiere.caCouvert += ca; } };
+  const ajMatiere = (r, code, q, ca) => {
+    const c = coutFiche(r.id, code), m = r.matiere;
+    m.qteTotale += q; if (ca != null) m.caProduits += ca; else m.caManquant = true;
+    if (c != null) { m.cout += q * c; m.qteCouverte += q; if (ca != null) m.caCouvert += ca; }
+  };
 
   for (const id of ids) {
     const r = R[id];
@@ -458,13 +463,16 @@ async function main() {
     Object.entries(r.enc).forEach(([k, x]) => ajEnc(G, k, x));
     Object.entries(r.plat).forEach(([k, p]) => ajPlat(G, k, p.ca, p.frais, p.commandes));
     Object.entries(r.familles).forEach(([k, q]) => { G.familles[k] = (G.familles[k] || 0) + q; });
-    ['cout', 'caCouvert', 'caProduits'].forEach((k) => { G.matiere[k] += r.matiere[k]; });
+    ['cout', 'caCouvert', 'caProduits', 'qteCouverte', 'qteTotale'].forEach((k) => { G.matiere[k] += r.matiere[k]; });
+    G.matiere.caManquant = G.matiere.caManquant || r.matiere.caManquant;
+    Object.entries(r.autres).forEach(([k, q]) => { G.autres[k] = (G.autres[k] || 0) + q; });
     G.salaries.push(...r.salaries);
   });
   const fraisPlat = (r) => Object.values(r.plat).reduce((a, p) => a + p.frais, 0);
   const caPlat = (r) => Object.values(r.plat).reduce((a, p) => a + p.ca, 0);
   // Coût matière rapporté à tout le CA HT produits : on extrapole la part non couverte par une fiche.
-  const couverture = (r) => r.matiere.caProduits > 0 ? r.matiere.caCouvert / r.matiere.caProduits : null;
+  // Part des ventes couvertes par une fiche : en CA si toutes les lignes ont leur montant, sinon en quantités.
+  const couverture = (r) => { const m = r.matiere; return !m.caManquant && m.caProduits > 0 ? m.caCouvert / m.caProduits : (m.qteTotale > 0 ? m.qteCouverte / m.qteTotale : null); };
   const matiereEstimee = (r) => { const c = couverture(r); return c > 0 ? r.matiere.cout / c : null; };
 
   // ── Mail ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -517,8 +525,10 @@ async function main() {
   function blocProduits(r, c) {
     const f = FAMILLES.filter((k) => r.familles[k]);
     if (!f.length) return '<p style="color:#888;margin:0 0 8px">Aucun produit relevé.</p>';
+    const au = Object.entries(r.autres).sort((x, y) => y[1] - x[1]);
+    const noteAutres = au.length ? `<p style="margin:-6px 0 10px;font-size:12px;color:#777">Autres : ${au.slice(0, 12).map(([n, q]) => `${esc(n)} ×${Math.round(q)}`).join(', ')}${au.length > 12 ? '…' : ''}</p>` : '';
     return `<table style="border-collapse:collapse;width:100%;margin:4px 0 12px"><tr>${f.map((k) =>
-      `<td style="padding:4px;text-align:center"><div style="background:${c}10;border-radius:8px;padding:8px 4px"><div style="font-size:20px;font-weight:800;color:${c}">${Math.round(r.familles[k])}</div><div style="font-size:12px;color:#555">${k}</div></div></td>`).join('')}</tr></table>`;
+      `<td style="padding:4px;text-align:center"><div style="background:${c}10;border-radius:8px;padding:8px 4px"><div style="font-size:20px;font-weight:800;color:${c}">${Math.round(r.familles[k])}</div><div style="font-size:12px;color:#555">${k}</div></div></td>`).join('')}</tr></table>` + noteAutres;
   }
   function blocCouts(r, c) {
     const me = matiereEstimee(r), fp = fraisPlat(r), tot = r.masse + fp + (me || 0);
