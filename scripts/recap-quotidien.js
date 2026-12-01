@@ -350,7 +350,7 @@ async function main() {
     // Produits de la caisse (familles + coût matière)
     if (magasins[id] != null) {
       (await produitsVendus(magasins[id], J)).forEach((l) => {
-        ajFam(r, catProduit[l.product_id] || '', l.nom || nomProduit[l.product_id] || ('produit ' + l.product_id), l.quantite);
+        ajFam(r, catProduit[l.product_id] || '', l.nom || nomProduit[l.product_id] || (Number(l.product_id) === 0 ? 'Saisie libre en caisse (sans produit)' : 'produit ' + l.product_id), l.quantite);
         ajMatiere(r, fichePourProduit[l.product_id], l.quantite, l.ca);
       });
     }
