@@ -5145,7 +5145,9 @@ function printCfg(fmt) {
                 badges:{}, photosPlats:[], args:'', bleed:false, suivi:true,
                 // ordreCats = ordre des catégories propre à ce format ; voletNeuf = catégories qui commencent un
                 // nouveau volet ; regroupes = {id du plat: nom de la ligne commune} (plusieurs plats sur une ligne)
-                ordreCats:[], voletNeuf:[], regroupes:{}};
+                ordreCats:[], voletNeuf:[], regroupes:{},
+                // photosFlyer = {id du plat: photo propre au flyer (chemin ou lien)}, prioritaire sur la photo du site
+                photosFlyer:{}};
   // Objet modifié sur place (jamais recréé) : une modification faite juste avant reste visible partout
   if (!currentDesign[cle] || typeof currentDesign[cle] !== 'object') currentDesign[cle] = {};
   const c = currentDesign[cle];
@@ -5157,6 +5159,7 @@ function printCfg(fmt) {
   if (!Array.isArray(c.ordreCats)) c.ordreCats = [];
   if (!Array.isArray(c.voletNeuf)) c.voletNeuf = [];
   if (!c.regroupes || typeof c.regroupes !== 'object' || Array.isArray(c.regroupes)) c.regroupes = {};
+  if (!c.photosFlyer || typeof c.photosFlyer !== 'object' || Array.isArray(c.photosFlyer)) c.photosFlyer = {};
   if (!PRINT_SOURCES[c.source]) c.source = 'surplace';
   // Flyer : contenu de la couverture (première page) et du dos — complétés sur place, jamais recréés
   const remplir = (o, def) => { Object.keys(def).forEach(k => { if (o[k] === undefined) o[k] = def[k]; }); };
@@ -5167,7 +5170,7 @@ function printCfg(fmt) {
   remplir(c.couv, {logo:true, nom:true, slogan:true, photo:true, photoStyle:'cadre', etabs:false, horaires:false, qrs:false, label:'',
                    promo:'', promoNote:'', cta:'', nouvelle:false, validite:''});
   if (!c.dos || typeof c.dos !== 'object') c.dos = {};
-  remplir(c.dos, {etabs:true, horaires:true, plus:true, qrs:true, mention:true, args:true, carte:false});
+  remplir(c.dos, {etabs:true, horaires:true, plus:true, qrs:true, mention:true, args:true, carte:false, marque:true});
   if (!Array.isArray(c.dos.qrsTypes)) c.dos.qrsTypes = ['surplace'];
   c.rows.forEach(r => {
     r.cols = [1, 2, 3].includes(r.cols) ? r.cols : 1;
@@ -5714,7 +5717,7 @@ function renderPrintPanel() {
           <option value="">— sans mention —</option>
           ${mentions.map(m => `<option value="${printEsc(m.k)}" ${cfg.badges[it.id] === m.k ? 'selected' : ''}>${printEsc(m.l)}</option>`).join('')}
         </select>
-        ${it.photo ? `<label style="display:flex;gap:0.25rem;align-items:center;"><input type="checkbox" class="print-it-ph" value="${printEsc(it.id)}" ${phSet.has(it.id) ? 'checked' : ''} onchange="printCollectFmt()"> 📷 photo sur le flyer</label>` : '<span style="color:#bbb;">pas de photo</span>'}
+        ${(it.photo || cfg.photosFlyer[it.id]) ? `<label style="display:flex;gap:0.25rem;align-items:center;"><input type="checkbox" class="print-it-ph" value="${printEsc(it.id)}" ${phSet.has(it.id) ? 'checked' : ''} onchange="printCollectFmt()"> 📷 photo sur le flyer${cfg.photosFlyer[it.id] ? ' (photo du flyer)' : ''}</label>` : '<span style="color:#bbb;">pas de photo</span>'}
         <input class="print-it-grp" data-id="${printEsc(it.id)}" value="${printEsc(cfg.regroupes[it.id] || '')}" maxlength="40" placeholder="Ligne commune (ex. Tiramisu maison)" title="Les plats de la même catégorie qui ont la même ligne commune sont imprimés sur une seule ligne, avec un prix chacun" style="font-size:0.7rem;flex:1 1 9rem;min-width:8rem;padding:0.2rem 0.35rem;border:1px solid #ddd;border-radius:6px;" onchange="printCollectFmt()">
       </div>`;
     const catsListe = (estFlyer ? printOrdonner(cfg, printCats()) : printCats()).filter(c => printPlatsDeCat(c).some(g => g.items.length));
@@ -5855,7 +5858,7 @@ function renderPrintCouv() {
     <div class="pr-card">
       <div class="pr-card-hd"><b>Dos du flyer</b></div>
       ${cb('dos', 'carte', '<b>Le dos est un 5e volet de la carte</b> (lu après le rabat ; la mention de bas de page y reste)', ds)}
-      ${ds.carte ? '<p class="pr-aide">Pour y mettre une catégorie précise (ex. les panuozzos), placez-la en dernier avec les flèches et cochez « Commence un nouveau volet ».</p>' : `
+      ${ds.carte ? cb('dos', 'marque', 'Logo et réseaux sociaux en bas du dos, s\'il reste de la place', ds) + '<p class="pr-aide">Pour y mettre une catégorie précise (ex. les panuozzos), placez-la en dernier avec les flèches et cochez « Commence un nouveau volet ». Les photos d\'une catégorie se placent sous elle quand il y a la place.</p>' : `
       ${cb('dos', 'etabs', 'Adresses et téléphones des restaurants', ds)}
       ${cb('dos', 'horaires', 'Horaires d\'ouverture', ds)}
       ${cb('dos', 'plus', 'Infos complémentaires (rubrique « Enseigne et textes »)', ds)}
@@ -6337,11 +6340,20 @@ function printDonneesFlyer(cfg, sections) {
   })));
   if (nMentions > PRINT_MENTIONS_MAX) ctrl.push('ℹ️ ' + nMentions + ' plats ont une mention : seules les ' + PRINT_MENTIONS_MAX + ' premières sont imprimées (trop de mentions ne se remarquent plus).');
   // Photos des plats choisis (placées dans la place libre des volets)
+  // Photo propre au flyer (cfg.photosFlyer) sinon celle du site ; cat = catégorie, pour la placer sous elle
+  const phFlyer = cfg.photosFlyer || {};
+  const lienPhoto = p => { try { return new URL(p, location.href).href; } catch(e) { return p; } };
   const photosPlats = (cfg.photosPlats || []).map(id => items.find(it => it.id === id))
-    .filter(it => it && !it.archived && it.photo)
-    .map(it => ({nom: printNettoie((it.name && it.name.fr) || ''), photo: cld(it.photo, 900)}));
+    .filter(it => it && !it.archived && (phFlyer[it.id] || it.photo))
+    .map(it => ({nom: printNettoie((it.name && it.name.fr) || ''), cat: it.cat, photo: phFlyer[it.id] ? lienPhoto(phFlyer[it.id]) : cld(it.photo, 900)}));
+  // Réseaux sociaux (rubrique « Réseaux sociaux » du site) pour le bas du dos
+  const reseaux = (typeof socialConfig !== 'undefined' && typeof SOCIAL_SVGS !== 'undefined')
+    ? [['instagram', 'Instagram'], ['facebook', 'Facebook']].map(([k, nomR]) => {
+        const h = socialConfig[k] && String(socialConfig[k].handle || '').trim();
+        return h ? {k, nom: nomR, handle: h, svg: SOCIAL_SVGS[k] || ''} : null;
+      }).filter(Boolean) : [];
   const lignes = s => String(s || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
-  return {qrsResto, photosPlats, args: lignes(cfg.args), validiteTxt, bleed: !!cfg.bleed, controles: ctrl};
+  return {qrsResto, photosPlats, reseaux, args: lignes(cfg.args), validiteTxt, bleed: !!cfg.bleed, controles: ctrl};
 }
 
 // Catégories dans l'ordre choisi pour ce format (sinon celui de la carte) ; une catégorie pas encore classée garde
@@ -6763,6 +6775,12 @@ function printEngine() {
   .fl-ph{display:flex;justify-content:center;gap:6mm}
   .fl-ph figure{flex:0 0 30mm;min-width:0;margin:0}
   .fl-ph img{display:block;width:30mm;height:30mm;border-radius:50%;object-fit:cover;background:#fff;border:.45mm solid var(--rouge);padding:.9mm}
+  .fl-marque{display:flex;flex-direction:column;align-items:center;gap:2mm}
+  .fl-marque img{display:block;max-width:34mm;max-height:16mm;object-fit:contain}
+  .fl-marque .rs{display:flex;justify-content:center;gap:6mm;font-family:var(--fi);font-size:8pt;font-weight:600;color:var(--texte)}
+  .fl-marque .rs span{display:flex;align-items:center;gap:1.6mm}
+  .fl-marque .rs i{display:inline-flex;width:5.2mm;height:5.2mm;padding:1mm;border-radius:50%;background:var(--rouge)}
+  .fl-marque .rs i svg{width:100%;height:100%}
   .fl-ph figcaption{font-family:var(--fi);font-weight:700;font-size:6.5pt;letter-spacing:.08em;text-transform:uppercase;color:var(--texte);text-align:center;margin-top:1.4mm;line-height:1.25}
   .fl-promo{margin-top:calc(4mm * var(--c));background:var(--rouge);color:#fff;padding:calc(2.4mm * var(--c)) calc(5mm * var(--c));max-width:100%}
   .fl-promo b{display:block;font-family:var(--ft);font-weight:600;font-size:calc(15pt * var(--c));line-height:1.15}
@@ -6845,11 +6863,12 @@ function printEngine() {
   const groups = [];
   const titres = [];
   const nvGroupes = []; // flyer : la catégorie commence un nouveau volet
+  const catGroupes = []; // id de la catégorie de chaque groupe
   if (!manuel) {
     D.sections.forEach(sec => {
       const g = [];
       catBlocs(sec).forEach(b => { g.push(blocks.length); blocks.push(b); });
-      groups.push(g); titres.push(sec.title); nvGroupes.push(!!sec.nv);
+      groups.push(g); titres.push(sec.title); nvGroupes.push(!!sec.nv); catGroupes.push(sec.id);
     });
     // A4 / A5 : bloc « Infos pratiques » à la fin de la carte (taille liée au texte de la carte)
     if ((D.fmt === 'a4' || D.fmt === 'a5') && D.infos && aDesInfos()) {
@@ -7167,15 +7186,6 @@ function printEngine() {
     for (let c = bc, j = n; c > 0; c--) { const i = coupe[c][j]; for (let t = i; t < j; t++) parts[t] = c - 1; j = i; }
     return parts;
   }
-  // Photos des plats choisis, en médaillons par trois (recadrées, jamais étirées)
-  function encartsPhotos() {
-    const ph = (D.photosPlats || []).filter(p => p.photo);
-    const out = [];
-    for (let i = 0; i < ph.length; i += 3) {
-      out.push({n: Math.min(3, ph.length - i), html: `<div class="fl-ph">${ph.slice(i, i + 3).map(p => `<figure><img src="${esc(p.photo)}" alt=""><figcaption>${esc(p.nom)}</figcaption></figure>`).join('')}</div>`});
-    }
-    return out;
-  }
   function formatDepliant() {
     const PW = 148, H = 210, m = 11;
     const B = D.bleed ? 3 : 0; // fonds perdus : la page grandit de 3 mm de chaque côté, la coupe reste au même endroit
@@ -7230,25 +7240,44 @@ function printEngine() {
       // Place occupée par volet, puis photos de plats dans les volets qui ont le plus de place libre
       const occupe = new Array(NV).fill(0);
       res.pos.forEach((x, i) => { if (x && x.p < NV) occupe[x.p] += hh[i]; });
-      const ajouts = occupe.map(() => []);
+      const ajouts = occupe.map(() => []), ajoutsFin = occupe.map(() => []);
       const ecart = 4 * PX;
-      let photosPlacees = 0;
+      const libreDe = v => cap - occupe[v] - (occupe[v] ? ecart : 0);
+      const poser = (v, html, fin) => {
+        const he = mesurerHtml(html, colW) * PX;
+        if (libreDe(v) < he) return false;
+        (fin ? ajoutsFin : ajouts)[v].push(html);
+        occupe[v] += he + (occupe[v] ? ecart : 0);
+        return true;
+      };
+      const rangee = lot => `<div class="fl-ph">${lot.map(p => `<figure><img src="${esc(p.photo)}" alt=""><figcaption>${esc(p.nom)}</figcaption></figure>`).join('')}</div>`;
       // Pas de photos tant que toute la carte ne rentre pas : la place sert d'abord aux plats
-      const encarts = (tropLong || res.nPages > NV) ? [] : encartsPhotos();
-      encarts.forEach(e => {
-        const he = mesurerHtml(e.html, colW) * PX;
-        let best = -1, libre = -1;
-        for (let v = 0; v < NV; v++) {
-          const l = cap - occupe[v] - (occupe[v] ? ecart : 0);
-          if (l >= he && l > libre) { libre = l; best = v; }
-        }
-        if (best < 0) return;
-        ajouts[best].push(e.html);
-        occupe[best] += he + (occupe[best] ? ecart : 0);
-        photosPlacees += e.n;
+      const photos = (tropLong || res.nPages > NV) ? [] : (D.photosPlats || []).filter(p => p.photo);
+      let photosPlacees = 0;
+      // 1) chaque photo sous sa catégorie (par rangées de 3) quand son volet a la place
+      const voletCat = {};
+      groups.forEach((g, gi) => { const x = g.length ? res.pos[g[0]] : null; if (x && x.p < NV) voletCat[catGroupes[gi]] = x.p; });
+      const reste = [], parVolet = {};
+      photos.forEach(p => { const v = voletCat[p.cat]; if (v == null) reste.push(p); else (parVolet[v] = parVolet[v] || []).push(p); });
+      Object.keys(parVolet).forEach(v => {
+        const l = parVolet[v];
+        for (let i = 0; i < l.length; i += 3) { const lot = l.slice(i, i + 3); if (poser(+v, rangee(lot))) photosPlacees += lot.length; else reste.push(...lot); }
       });
-      const nPhotos = encarts.reduce((t, e) => t + e.n, 0);
-      if (photosPlacees < nPhotos) avert.push('ℹ️ ' + (nPhotos - photosPlacees) + ' photo(s) de plat n\'ont pas trouvé de place libre dans les volets et ne sont pas imprimées.');
+      // 2) logo et réseaux sociaux en bas du dos (quand le dos est un volet de carte)
+      const ds0 = D.dos || {};
+      if (dosCarte && ds0.marque && (D.logo || (D.reseaux || []).length)) {
+        const marque = `<div class="fl-marque">${D.logo ? `<img src="${esc(D.logo)}" alt="">` : ''}${(D.reseaux || []).length ? `<div class="rs">${D.reseaux.map(r => `<span><i>${r.svg}</i>${esc(r.handle)}</span>`).join('')}</div>` : ''}</div>`;
+        if (!poser(NV - 1, marque, true)) avert.push('ℹ️ Pas assez de place en bas du dos pour le logo et les réseaux sociaux.');
+      }
+      // 3) les autres photos dans les volets qui ont le plus de place
+      for (let i = 0; i < reste.length; i += 3) {
+        const lot = reste.slice(i, i + 3), html = rangee(lot), he = mesurerHtml(html, colW) * PX;
+        let best = -1, lib = -1;
+        for (let v = 0; v < NV; v++) { const l = libreDe(v); if (l >= he && l > lib) { lib = l; best = v; } }
+        if (best < 0) continue;
+        ajouts[best].push(html); occupe[best] += he + (occupe[best] ? ecart : 0); photosPlacees += lot.length;
+      }
+      if (photosPlacees < photos.length) avert.push('ℹ️ ' + (photos.length - photosPlacees) + ' photo(s) de plat n\'ont pas trouvé de place libre dans les volets et ne sont pas imprimées.');
       dessiner = (face, x0, v) => {
         // Blocs du volet regroupés par catégorie ; la place qui reste est répartie entre les catégories (8 mm au plus)
         const parties = [];
@@ -7257,7 +7286,7 @@ function printEngine() {
           if (grpDe[i] !== curG) { cur = []; parties.push(cur); curG = grpDe[i]; }
           cur.push(blocks[i].html);
         });
-        const morceaux = parties.map(p => `<div class="grp">${p.join('')}</div>`).concat(ajouts[v]);
+        const morceaux = parties.map(p => `<div class="grp">${p.join('')}</div>`).concat(ajouts[v], ajoutsFin[v]);
         if (!morceaux.length) return;
         const fr = frameEl(face, x0 + m + B, m + B, colW, colH);
         fr.classList.add('fl-vol');
