@@ -5596,6 +5596,7 @@ function printEtabsData(cfg) {
   const ex = new Set(cfg.exEtabs || []);
   return printEtabs().filter(e => !ex.has(e.id)).map(e => ({
     nom: printNettoie(e.nom || ''),
+    sous: printNettoie(e.services || '').trim(), // 01/12/2026 : ligne sous le nom (sur place, à emporter…)
     coord: [e.adresse, e.tel].map(x => String(x || '').trim()).filter(Boolean),
     horaires: printLignesEtab(e)
   })).filter(e => e.nom || e.coord.length || e.horaires.length);
@@ -5612,6 +5613,8 @@ function renderPrintEtabsEdit() {
         <button type="button" class="aic-btn delete" onclick="printEtabSuppr(${ei})">✕ Retirer</button></div>
       <label class="admin-label">Nom du restaurant <span style="font-size:0.65rem;color:#aaa;">(facultatif s'il n'y en a qu'un)</span></label>
       <input class="admin-input" value="${printEsc(e.nom || '')}" oninput="printEtabChamp(${ei},'nom',this.value)" placeholder="ex. Restaurant du port">
+      <label class="admin-label">Ligne sous le nom <span style="font-size:0.65rem;color:#aaa;">(facultatif, ex. « Sur place · À emporter · Livraison »)</span></label>
+      <input class="admin-input" value="${printEsc(e.services || '')}" maxlength="60" oninput="printEtabChamp(${ei},'services',this.value)" placeholder="ex. Sur place · À emporter · Livraison">
       <label class="admin-label">Adresse</label>
       <input class="admin-input" value="${printEsc(e.adresse || '')}" oninput="printEtabChamp(${ei},'adresse',this.value)" placeholder="ex. 12 rue de la Paix, 06000 Nice">
       <label class="admin-label">Téléphone</label>
@@ -5984,6 +5987,11 @@ function printCarteSupplBulle(cfg) {
       <select class="cat-select" style="font-size:0.8rem;" onchange="printCouvSet('bulle','place',this.value)">
         <option value="carte" ${bu.place !== 'couv' ? 'selected' : ''}>Dans la carte (place libre, de préférence près du 1er plat)</option>
         <option value="couv" ${bu.place === 'couv' ? 'selected' : ''}>Sur la photo de la couverture</option>
+        <option value="coin" ${bu.place === 'coin' ? 'selected' : ''}>Coin en haut à gauche de la couverture (autocollant rond)</option>
+      </select>
+      <label class="admin-label">Couleur de la bulle</label>
+      <select class="cat-select" style="font-size:0.8rem;" onchange="printCouvSet('bulle','couleur',this.value)">
+        ${[['doux', 'Rouge adouci'], ['vert', 'Vert du site'], ['brun', 'Brun du site'], ['rouge', 'Rouge du site']].map(([k, l]) => `<option value="${k}" ${(bu.couleur || 'doux') === k ? 'selected' : ''}>${l}</option>`).join('')}
       </select>
       <p class="pr-aide">Dans la carte, la bulle passe avant les photos de plats ; s'il ne reste pas assez de place, un message le signale. Les plats de la bulle ne sont pas répétés dans les photos des volets.</p>`;
   }
@@ -6519,7 +6527,7 @@ function printDonneesFlyer(cfg, sections) {
     if (!url) { ctrl.push('⚠️ « ' + nom + ' » : pas de lien de commande directe (rubrique « Restaurants, adresses et horaires ») — son QR code n\'est pas imprimé.'); return; }
     if (!/^https?:\/\/[^\s.]+\.[^\s]+$/i.test(url)) ctrl.push('⚠️ Lien de commande de « ' + nom + ' » douteux : il doit commencer par https:// (' + url + ').');
     qrsResto.push({
-      label: nom, sub: '', img: '',
+      label: nom, sub: '', img: '', sous: printNettoie(e.services || '').trim(),
       url: cfg.suivi ? printLienSuivi(url, nom) : url,
       coord: [e.adresse, e.tel].map(x => String(x || '').trim()).filter(Boolean),
       hor: printLignesEtab(e).map(l => (l.jours === tousLesJours ? '7j/7' : l.jours) + ' · ' + l.heures)
@@ -6553,7 +6561,7 @@ function printDonneesFlyer(cfg, sections) {
     else {
       const ids = new Set(sections.map(x => x.id));
       const p1 = plats.find(it => ids.has(it.cat));
-      bulle = {texte, note: String(bu.note || '').trim(), place: bu.place === 'couv' ? 'couv' : 'carte',
+      bulle = {texte, note: String(bu.note || '').trim(), place: ['couv', 'coin'].includes(bu.place) ? bu.place : 'carte', couleur: bu.couleur || 'doux',
                cat: p1 ? p1.cat : '', photos: plats.map(photoDe), ids: plats.map(it => it.id)};
     }
   }
@@ -7072,10 +7080,23 @@ function printEngine() {
   .fl-bulle figure{margin:0;width:max(19mm,calc(26mm * var(--s)));text-align:center}
   .fl-bulle figure img{display:block;width:100%;aspect-ratio:1;border-radius:50%;object-fit:cover;background:#fff;border:.45mm solid var(--rouge);padding:.8mm}
   .fl-bulle figcaption{font-family:var(--fi);font-weight:700;font-size:max(6pt,calc(6.5pt * var(--s)));letter-spacing:.06em;text-transform:uppercase;color:var(--texte);margin-top:1.2mm;line-height:1.2}
-  .fl-bulle .bu{position:relative;flex:0 1 auto;min-width:0;max-width:78mm;background:var(--rouge);color:#fff;border-radius:7mm;padding:calc(3mm * var(--s)) calc(5mm * var(--s));text-align:center}
-  .fl-bulle .ph + .bu:before{content:"";position:absolute;left:-2.6mm;top:50%;margin-top:-2.4mm;border-style:solid;border-width:2.4mm 3mm 2.4mm 0;border-color:transparent var(--rouge) transparent transparent}
-  .fl-bulle .bu b{display:block;font-family:var(--ft);font-style:italic;font-weight:600;font-size:max(11pt,calc(15pt * var(--s)));line-height:1.15}
-  .fl-bulle .bu span{display:block;font-family:var(--fi);font-weight:600;font-size:max(7pt,calc(8pt * var(--s)));margin-top:1mm;opacity:.95}
+  /* 01/12/2026 : vraie bulle (ovale), texte serré, couleur au choix (--bc) */
+  .fl-bulle .bu{position:relative;flex:0 1 auto;min-width:0;max-width:50mm;background:var(--bc,var(--rouge));color:#fff;border-radius:50%;padding:calc(4.5mm * var(--s)) calc(6.5mm * var(--s));text-align:center}
+  .fl-bulle .ph + .bu:before{content:"";position:absolute;left:-2.4mm;top:50%;margin-top:-2mm;border-style:solid;border-width:2mm 3mm 2mm 0;border-color:transparent var(--bc,var(--rouge)) transparent transparent}
+  .fl-bulle .bu b{display:block;font-family:var(--ft);font-style:italic;font-weight:600;font-size:max(10pt,calc(13pt * var(--s)));line-height:1.02;letter-spacing:-.01em}
+  .fl-bulle .bu span{display:block;font-family:var(--fi);font-weight:600;font-size:max(6.5pt,calc(7pt * var(--s)));line-height:1.15;margin-top:.8mm;opacity:.95}
+  /* Bulle dans le coin en haut à gauche de la couverture : autocollant rond, légèrement penché, photos en médaillons */
+  .fl-coin{position:absolute;z-index:5;width:33mm;height:33mm;transform:rotate(-8deg)}
+  .fl-coin .rond{position:absolute;inset:0;border-radius:50%;background:var(--bc,var(--rouge));color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:3.5mm;box-shadow:0 .6mm 1.8mm rgba(0,0,0,.25);border:.6mm solid #fff;outline:.3mm solid var(--bc,var(--rouge))}
+  .fl-coin .rond b{font-family:var(--ft);font-style:italic;font-weight:600;font-size:calc(10.5pt * var(--f,1));line-height:1.02;letter-spacing:-.01em}
+  .fl-coin .rond span{font-family:var(--fi);font-weight:600;font-size:calc(6pt * var(--f,1));line-height:1.15;margin-top:.8mm}
+  .fl-coin .ph{position:absolute;left:4mm;top:29mm;display:flex;transform:rotate(8deg)}
+  .fl-coin .ph img{display:block;width:13mm;height:13mm;border-radius:50%;object-fit:cover;border:.6mm solid #fff;box-shadow:0 .5mm 1.4mm rgba(0,0,0,.3);background:#fff}
+  .fl-coin .ph img + img{margin-left:-3.5mm}
+  .etab .sv{font-family:var(--fi);font-weight:600;font-size:calc(6.5pt * var(--u));letter-spacing:.1em;text-transform:uppercase;color:var(--vert);margin-top:calc(.5mm * var(--u))}
+  .fl-qr .sv{font-weight:600;font-size:max(6pt,calc(6.5pt * var(--c)));letter-spacing:.08em;text-transform:uppercase;color:var(--vert);margin:.2mm 0 .5mm}
+  .fl-haut.droite .fl-date{margin-left:0}
+  .fl-haut.droite{justify-content:flex-end}
   /* Bulle sur la photo de couverture : comme un autocollant, en bas de la photo */
   .fl-bulle.sur-photo{position:absolute;left:0;right:0;bottom:2.5mm;margin:0;--s:.8;gap:3mm}
   .fl-bulle.sur-photo figure img{border-color:#fff;box-shadow:0 .6mm 2mm rgba(0,0,0,.35)}
@@ -7097,7 +7118,7 @@ function printEngine() {
     const lst = etabs.map(e => {
       const co = o.coord && e.coord.length ? `<div class="co">${e.coord.map(esc).join('<br>')}</div>` : '';
       const ho = o.horaires && e.horaires.length ? `<div class="ho-t">Horaires</div><table class="ho">${e.horaires.map(h => `<tr><td>${esc(h.jours)}</td><td>${esc(h.heures)}</td></tr>`).join('')}</table>` : '';
-      return (co || ho) ? `<div class="etab">${e.nom ? `<div class="en">${esc(e.nom)}</div>` : ''}${co}${ho}</div>` : '';
+      return (co || ho) ? `<div class="etab">${e.nom ? `<div class="en">${esc(e.nom)}</div>` : ''}${e.sous ? `<div class="sv">${esc(e.sous)}</div>` : ''}${co}${ho}</div>` : '';
     }).filter(Boolean);
     return lst.length ? `<div class="etabs">${lst.join('')}</div>` : '';
   };
@@ -7157,8 +7178,17 @@ function printEngine() {
     const Bu = D.bulle;
     const ph = Bu.photos.length ? `<div class="ph">${Bu.photos.map(p => `<figure><img src="${esc(p.photo)}" alt=""><figcaption>${esc(p.nom)}</figcaption></figure>`).join('')}</div>` : '';
     const bu = (Bu.texte || Bu.note) ? `<div class="bu">${Bu.texte ? `<b>${esc(Bu.texte)}</b>` : ''}${Bu.note ? `<span>${esc(Bu.note)}</span>` : ''}</div>` : '';
-    return `<div class="fl-bulle${cls ? ' ' + cls : ''}"${style ? ` style="${style}"` : ''}>${ph}${bu}</div>`;
+    return `<div class="fl-bulle${cls ? ' ' + cls : ''}" style="--bc:${couleurBulle()};${style || ''}">${ph}${bu}</div>`;
   };
+  // Couleur de la bulle : couleurs du site, ou rouge adouci (mélangé à 30 % de blanc) — moins vif que le rouge
+  function couleurBulle() {
+    const k = (D.bulle && D.bulle.couleur) || 'doux';
+    if (k === 'vert' || k === 'brun' || k === 'rouge') return C[k];
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(C.rouge || '').trim());
+    if (!m) return C.rouge;
+    const n = parseInt(m[1], 16), mix = v => Math.round(v + (255 - v) * 0.3);
+    return 'rgb(' + mix(n >> 16 & 255) + ',' + mix(n >> 8 & 255) + ',' + mix(n & 255) + ')';
+  }
   let supplDansCarte = false;
 
   // ── Disposition automatique : blocs à placer, regroupés par catégorie (une catégorie = un groupe jamais coupé) ──
@@ -7680,7 +7710,7 @@ function printEngine() {
     const bulleCouv = !!(D.bulle && D.bulle.place === 'couv');
     // Un QR code de commande par restaurant, avec son nom, ses coordonnées et ses horaires ; taille fixe (jamais réduite)
     const cartesQr = qrR.length ? `<div class="fl-cta">${esc(cv.cta || 'Commandez en direct')}</div>
-      <div class="fl-qrs">${qrR.map(q => `<div class="fl-qr"><div class="im"><img src="${esc(q.img)}" alt=""></div><b>${esc(q.label)}</b>`
+      <div class="fl-qrs">${qrR.map(q => `<div class="fl-qr"><div class="im"><img src="${esc(q.img)}" alt=""></div><b>${esc(q.label)}</b>${q.sous ? `<span class="sv">${esc(q.sous)}</span>` : ''}`
         + (cv.etabs ? q.coord.map(x => `<span>${esc(x)}</span>`).join('') : '')
         + (cv.horaires ? q.hor.map(x => `<span class="h">${esc(x)}</span>`).join('') : '') + '</div>').join('')}</div>` : '';
     // Sans QR code de commande, adresses et horaires gardent leur présentation habituelle
@@ -7703,9 +7733,24 @@ function printEngine() {
     }
     // 01/12/2026 : bande du haut (« Nouvelle carte » à gauche, date de validité à droite), au-dessus du contenu
     const hautH = (D.validiteTxt || cv.nouvelle) ? 6 : 0;
+    const bulleCoin = !!(D.bulle && D.bulle.place === 'coin');
+    if (bulleCoin) {
+      const Bu = D.bulle;
+      const co = document.createElement('div'); co.className = 'fl-coin';
+      co.style.cssText = `left:${B + 2 * PW + m * 0.45 - 1}mm;top:${B + m * 0.45 - 1}mm;--bc:${couleurBulle()}`;
+      co.innerHTML = `<div class="rond">${Bu.texte ? `<b>${esc(Bu.texte)}</b>` : ''}${Bu.note ? `<span>${esc(Bu.note)}</span>` : ''}</div>`
+        + (Bu.photos.length ? `<div class="ph">${Bu.photos.slice(0, 2).map(p => `<img src="${esc(p.photo)}" alt="">`).join('')}</div>` : '');
+      ext.appendChild(co);
+      // Texte trop long pour le rond : on resserre (jusqu'à 70 %)
+      const rd = co.firstElementChild;
+      for (let f = 1; f > 0.7 && rd.scrollHeight > rd.clientHeight + 1; f -= 0.05) rd.style.setProperty('--f', String(Math.round((f - 0.05) * 100) / 100));
+      if (rd.scrollHeight > rd.clientHeight + 1) avert.push('⚠️ Le texte de la bulle promo est trop long pour le rond du coin : raccourcissez-le.');
+      if (Bu.photos.length > 2) avert.push('ℹ️ Bulle dans le coin : 2 photos au plus sont imprimées.');
+    }
     if (hautH) {
       const haut = frameEl(ext, B + 2 * PW + m, B + m - 1.5, colW, hautH);
       haut.classList.add('au-dessus', 'fl-haut');
+      if (bulleCoin) haut.classList.add('droite'); // le coin gauche est pris par la bulle
       haut.innerHTML = (cv.nouvelle ? '<div class="fl-new">Nouvelle carte</div>' : '')
         + (D.validiteTxt ? `<div class="fl-date">Carte et tarifs valables jusqu'au <b>${esc(D.validiteTxt)}</b></div>` : '');
     }
