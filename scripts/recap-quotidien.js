@@ -252,10 +252,10 @@ async function main() {
 
   // Catalogues : catégories des produits de caisse, carte (pour classer les articles Delicity), fiches et leurs coûts.
   console.log('Récap : catalogues');
-  const catProduit = {};
+  const catProduit = {}, nomProduit = {};
   try {
     const cats = {}; ((await hib('/categories/')) || []).forEach((c) => { cats[c.category_id] = c.category_name; });
-    ((await hib('/products/')) || []).forEach((p) => { catProduit[p.product_id] = cats[p.product_category] || ''; });
+    ((await hib('/products/')) || []).forEach((p) => { catProduit[p.product_id] = cats[p.product_category] || ''; nomProduit[p.product_id] = p.product_model || p.product_name || ''; });
   } catch (e) { diagnostics.add('Catalogue Hiboutik illisible : familles de produits estimées d\'après les noms'); }
   const carte = {};
   try {
@@ -350,7 +350,7 @@ async function main() {
     // Produits de la caisse (familles + coût matière)
     if (magasins[id] != null) {
       (await produitsVendus(magasins[id], J)).forEach((l) => {
-        ajFam(r, catProduit[l.product_id] || '', l.nom, l.quantite);
+        ajFam(r, catProduit[l.product_id] || '', l.nom || nomProduit[l.product_id] || ('produit ' + l.product_id), l.quantite);
         ajMatiere(r, fichePourProduit[l.product_id], l.quantite, l.ca);
       });
     }
