@@ -1127,6 +1127,8 @@ nav button.active,nav button:hover{color:#fff;border-bottom-color:#fff;backgroun
 const PROXY_URL='https://milos-github-proxy.milospizza-nice.workers.dev';
 const GITHUB_REPO='milospizzanice-design/milospizza';
 const DATA_FILE='menudata.json';
+// Worker Hiboutik (hiboutik-sync-worker.js) : route en lecture seule /hiboutik-modifiers (suppléments du flyer).
+const HIB_SYNC_URL='https://hiboutik-sync.milospizza-nice.workers.dev';
 let currentLang='fr';
 let currentUploadUid=null;
 let currentAdminTab='plats';
@@ -5176,7 +5178,9 @@ function printCfg(fmt) {
   // « liste de suppléments »), ex = articles retirés, apres = catégorie après laquelle il s'imprime (vide = place libre).
   // Bulle promo : texte + note + photos de 1 à 3 plats ; place = 'carte' (place libre, de préférence le volet du 1er plat) ou 'couv'.
   if (!c.suppl || typeof c.suppl !== 'object' || Array.isArray(c.suppl)) c.suppl = {};
-  remplir(c.suppl, {actif:true, cat:'', titre:'', note:'', apres:''});
+  // source = 'cat' (catégorie de la carte) ou 'hib' (options Hiboutik : hib = copie lue, casse = écriture retenue
+  // 'min' / 'maj' / 'toutes', groupes = groupes d'options imprimés ; absent = groupes qui existent dans les deux écritures)
+  remplir(c.suppl, {actif:true, source:'cat', cat:'', titre:'', note:'', apres:'', casse:'toutes'});
   if (!Array.isArray(c.suppl.ex)) c.suppl.ex = [];
   if (!c.bulle || typeof c.bulle !== 'object' || Array.isArray(c.bulle)) c.bulle = {};
   remplir(c.bulle, {actif:false, texte:'', note:'', place:'carte'});
@@ -5852,7 +5856,7 @@ function renderPrintCouv() {
       </div>
       ${txt('promo', 'Bandeau d\'offre ' + petit('(facultatif, ex. « Livraison gratuite à Nice »)'), '', 60)}
       ${txt('promoNote', 'Conditions de l\'offre ' + petit('(petite ligne sous le bandeau, ex. « dès 20 € de commande, selon zone »)'), '', 90)}
-      ${cb('couv', 'qrsResto', '<b>QR codes de commande directe</b>, un par restaurant (2,6 cm, avec marge blanche)', cv)}
+      ${cb('couv', 'qrsResto', '<b>QR codes de commande directe</b>, un par restaurant (2,2 cm, avec marge blanche)', cv)}
       ${cv.qrsResto ? liens + `<label class="pr-opt" style="margin-left:1.4rem;"><input type="checkbox" ${cfg.suivi ? 'checked' : ''} onchange="printFlyerSet('suivi',this.checked)"> Suivre les scans de chaque QR code séparément ${petit('(le lien reçoit ?utm_source=flyer… : les visites apparaissent dans Google Analytics du site de commande, s\'il en a un)')}</label>` : ''}
       ${txt('cta', 'Titre au-dessus des QR codes ' + petit('(vide = « Commandez en direct »)'), 'Commandez en direct', 40)}
       ${cb('couv', 'etabs', 'Adresses et téléphones' + (cv.qrsResto ? ' (sous chaque QR code)' : ''), cv)}
@@ -5889,7 +5893,7 @@ function printCouvSet(zone, k, v) {
   const cfg = printCfg(printFmtAffiche || printFmt());
   if (!cfg[zone]) return;
   cfg[zone][k] = v;
-  if (k === 'photo' || k === 'qrsResto' || k === 'carte' || ((zone === 'suppl' || zone === 'bulle') && (k === 'actif' || k === 'cat'))) renderPrintCouv();
+  if (k === 'photo' || k === 'qrsResto' || k === 'carte' || ((zone === 'suppl' || zone === 'bulle') && ['actif', 'cat', 'source', 'casse'].includes(k))) renderPrintCouv();
   printApercuPlanifie();
 }
 // ── Flyer (01/12/2026) : encart des suppléments et bulle promo ──
@@ -5909,7 +5913,36 @@ function printCarteSupplBulle(cfg) {
   let htmlS = `<div class="pr-card">
       <div class="pr-card-hd"><b>Encart des suppléments</b></div>
       ${cbZ('suppl', 'actif', 'Imprimer la liste des suppléments dans un encadré', sp)}`;
-  if (sp.actif) {
+  const hibDispo = typeof HIB_SYNC_URL !== 'undefined' && !!HIB_SYNC_URL;
+  if (sp.actif && hibDispo) {
+    htmlS += `<label class="admin-label">Liste des suppléments</label>
+      <select class="cat-select" style="font-size:0.8rem;" onchange="printCouvSet('suppl','source',this.value)">
+        <option value="hib" ${sp.source === 'hib' ? 'selected' : ''}>Options de la caisse Hiboutik (prix de la caisse)</option>
+        <option value="cat" ${sp.source !== 'hib' ? 'selected' : ''}>Une catégorie de la carte</option>
+      </select>`;
+  }
+  if (sp.actif && hibDispo && sp.source === 'hib') {
+    const lu = sp.hib && Array.isArray(sp.hib.mods);
+    if (!lu && !printHibEnCours) setTimeout(printSupplHib, 0); // première fois : lecture automatique
+    const groupes = lu ? printHibGroupes(sp) : [];
+    const choisis = new Set(lu ? printHibGroupesChoisis(sp).map(g => g.id) : []);
+    htmlS += `<div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;margin:0.4rem 0;">
+        <button type="button" class="aic-btn" onclick="printSupplHib()">🔄 Relire les options Hiboutik</button>
+        <span id="printHibEtat" style="font-size:0.7rem;color:#888;">${lu ? 'Lu le ' + printEsc(sp.hib.date || '') + ' (' + sp.hib.mods.length + ' options)' : '⏳ Lecture…'}</span>
+      </div>
+      <p class="pr-aide">Les prix sont ceux de la caisse au moment de la lecture : relisez après un changement de prix dans Hiboutik, puis enregistrez.</p>`
+      + (lu ? `<label class="admin-label">Options à imprimer ${petit('(une même option peut exister deux fois, sur place et à emporter, avec des prix différents)')}</label>
+      <select class="cat-select" style="font-size:0.8rem;" onchange="printCouvSet('suppl','casse',this.value)">
+        <option value="min" ${sp.casse === 'min' ? 'selected' : ''}>Écrites en minuscules</option>
+        <option value="maj" ${sp.casse === 'maj' ? 'selected' : ''}>Écrites en MAJUSCULES</option>
+        <option value="toutes" ${sp.casse !== 'min' && sp.casse !== 'maj' ? 'selected' : ''}>Toutes</option>
+      </select>
+      <div style="margin:0.35rem 0 0.2rem 0.2rem;">${groupes.map(g => `<label style="display:flex;gap:0.4rem;align-items:baseline;font-size:0.74rem;font-family:'Montserrat',sans-serif;margin:0.15rem 0;">
+          <input type="checkbox" ${choisis.has(g.id) ? 'checked' : ''} onchange="printSupplGroupe(${JSON.stringify(g.id).replace(/"/g, '&quot;')},this.checked)">
+          <span style="flex:1">${printEsc(printHibJoli(g.nom))}</span><span style="color:#999">${g.n} option${g.n > 1 ? 's' : ''} payante${g.n > 1 ? 's' : ''}</span></label>`).join('') || '<p class="pr-aide">Aucun groupe d\'options avec cette écriture.</p>'}</div>
+      <p class="pr-aide">Les options gratuites (origan, base tomate…) et les options désactivées dans la caisse ne sont pas imprimées.</p>` : '');
+  }
+  if (sp.actif && (!hibDispo || sp.source !== 'hib')) {
     htmlS += `<label class="admin-label">Catégorie qui contient les suppléments</label>
       <select class="cat-select" style="font-size:0.8rem;" onchange="printCouvSet('suppl','cat',this.value)">
         <option value="">${catS && !sp.cat ? '(catégorie « liste de suppléments »)' : '— choisir —'}</option>
@@ -5919,8 +5952,10 @@ function printCarteSupplBulle(cfg) {
             <input type="checkbox" ${exS.has(it.id) ? '' : 'checked'} onchange="printSupplArticle('${printEsc(it.id)}',this.checked)">
             <span style="flex:1">${printEsc(printNettoie((it.name && it.name.fr) || ''))}</span><span style="color:${printPrixSuppl(it) ? '#999' : '#B91C1C'}">${printEsc(printPrixSuppl(it) || 'sans prix')}</span></label>`).join('')}</div>`
               : '<p class="pr-erreur">Cette catégorie n\'a aucun article.</p>')
-        : '<p class="pr-aide">Choisissez la catégorie de la carte qui liste vos suppléments (elle peut être masquée sur le site).</p>')
-      + txtZ('suppl', sp, 'titre', 'Titre de l\'encart ' + petit('(vide = nom de la catégorie)'), catS ? nomCat(catS) : 'Suppléments', 50)
+        : '<p class="pr-aide">Choisissez la catégorie de la carte qui liste vos suppléments (elle peut être masquée sur le site).</p>');
+  }
+  if (sp.actif) {
+    htmlS += txtZ('suppl', sp, 'titre', 'Titre de l\'encart ' + petit('(vide = « Suppléments »' + (sp.source !== 'hib' ? ' ou le nom de la catégorie' : '') + ')'), (sp.source !== 'hib' && catS) ? nomCat(catS) : 'Suppléments', 50)
       + txtZ('suppl', sp, 'note', 'Petite ligne sous le titre ' + petit('(facultatif, ex. « sur toutes nos pizzas »)'), '', 70)
       + `<label class="admin-label">Emplacement</label>
       <select class="cat-select" style="font-size:0.8rem;" onchange="printCouvSet('suppl','apres',this.value)">
@@ -5964,6 +5999,72 @@ function printSupplCat(sp) {
 function printPrixSuppl(it) {
   const p = printNettoie(it.price || it.priceEmporter || '').trim();
   return p ? (/^\+/.test(p) ? p : '+' + p) : '';
+}
+// ── Options Hiboutik (suppléments du flyer) : copie lue une fois et gardée dans les réglages ──
+let printHibEnCours = false;
+async function printSupplHib() {
+  if (printHibEnCours) return;
+  printHibEnCours = true;
+  const etat = () => document.getElementById('printHibEtat');
+  if (etat()) etat().textContent = '⏳ Lecture des options Hiboutik…';
+  try {
+    const res = await fetch(HIB_SYNC_URL + '/hiboutik-modifiers');
+    let data = null; try { data = await res.json(); } catch(e) {}
+    if (!res.ok || !data || !Array.isArray(data.modifiers)) throw new Error((data && data.error) || ('code ' + res.status));
+    const sp = printCfg(printFmtAffiche || printFmt()).suppl;
+    const num = v => (v == null || v === '' || isNaN(Number(v))) ? null : Number(v);
+    sp.hib = {date: new Date().toLocaleDateString('fr-FR'),
+              mods: data.modifiers.map(m => ({i: m.id, l: String(m.label || '').trim(), p: num(m.prix), g: num(m.groupe_id) || 0, a: m.actif !== false}))};
+    printHibEnCours = false;
+    renderPrintCouv();
+    printApercuPlanifie();
+    showToast('✓ ' + sp.hib.mods.length + ' options lues dans Hiboutik — pensez à enregistrer');
+  } catch(e) {
+    printHibEnCours = false;
+    if (etat()) etat().textContent = '❌ Lecture impossible : ' + (e.message || e);
+  }
+}
+// Écriture d'un libellé : 'maj' (tout en majuscules) ou 'min'
+function printHibCasse(l) {
+  const lettres = String(l || '').replace(/[^A-Za-zÀ-ÖØ-öø-ÿ]/g, '');
+  return lettres && lettres === lettres.toLocaleUpperCase('fr') ? 'maj' : 'min';
+}
+// « CHAMPIGNONS » → « Champignons », « champignons de paris » → « Champignons de paris »
+function printHibJoli(l) {
+  const t = String(l || '').trim();
+  const u = printHibCasse(t) === 'maj' ? t.toLocaleLowerCase('fr') : t;
+  return u.charAt(0).toLocaleUpperCase('fr') + u.slice(1);
+}
+// Groupes d'options (en-têtes : groupe 0) de l'écriture choisie, avec leur nombre d'options payantes actives
+function printHibGroupes(sp) {
+  const mods = (sp.hib && sp.hib.mods) || [];
+  return mods.filter(m => !m.g && (sp.casse === 'min' || sp.casse === 'maj' ? printHibCasse(m.l) === sp.casse : true))
+    .map(t => ({id: t.i, nom: t.l, n: mods.filter(m => m.g === t.i && m.a && m.p > 0).length}));
+}
+// Groupes imprimés : ceux cochés ; sinon (jamais réglé) ceux qui existent aussi dans l'autre écriture
+// (ex. « Légumes » et « LEGUMES ») — ce sont les suppléments ; les formules n'existent qu'une fois.
+function printHibGroupesChoisis(sp) {
+  const gs = printHibGroupes(sp);
+  if (Array.isArray(sp.groupes)) return gs.filter(g => sp.groupes.includes(g.id));
+  const norm = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/s$/, '');
+  const tetes = ((sp.hib && sp.hib.mods) || []).filter(m => !m.g);
+  return gs.filter(g => g.n && tetes.some(t => t.i !== g.id && norm(t.l) === norm(g.nom) && printHibCasse(t.l) !== printHibCasse(g.nom)));
+}
+function printSupplGroupe(id, oui) {
+  const sp = printCfg(printFmtAffiche || printFmt()).suppl;
+  const l = printHibGroupesChoisis(sp).map(g => g.id).filter(x => x !== id);
+  if (oui) l.push(id);
+  sp.groupes = l;
+  printApercuPlanifie();
+}
+// Lignes de l'encart : par groupe, les options regroupées par prix (du moins cher au plus cher)
+function printSupplParPrix(lst) {
+  const parPrix = {};
+  lst.forEach(x => { const k = String(x.v); (parPrix[k] = parPrix[k] || {v: x.v, prix: x.prix, noms: []}); if (!parPrix[k].noms.some(n => n.toLowerCase() === x.nom.toLowerCase())) parPrix[k].noms.push(x.nom); });
+  return Object.values(parPrix).sort((a, b) => a.v - b.v).map(x => ({prix: x.prix, noms: x.noms}));
+}
+function printPrixNombre(v) {
+  return '+' + (Number.isInteger(v) ? String(v) : v.toFixed(2).replace('.', ',')) + '€';
 }
 function printSupplArticle(id, garde) {
   const sp = printCfg(printFmtAffiche || printFmt()).suppl;
@@ -6463,7 +6564,19 @@ function printDonneesFlyer(cfg, sections) {
   // Encart des suppléments (01/12/2026)
   let suppl = null;
   const sp = cfg.suppl || {};
-  if (sp.actif) {
+  if (sp.actif && sp.source === 'hib' && typeof HIB_SYNC_URL !== 'undefined') {
+    if (!sp.hib || !Array.isArray(sp.hib.mods)) ctrl.push('ℹ️ Encart des suppléments : les options Hiboutik n\'ont pas encore été lues (« Encart des suppléments »).');
+    else {
+      const mods = sp.hib.mods;
+      const groupes = printHibGroupesChoisis(sp).map(g => ({
+        nom: printHibJoli(g.nom),
+        lignes: printSupplParPrix(mods.filter(m => m.g === g.id && m.a && m.p > 0).map(m => ({nom: printHibJoli(m.l), v: m.p, prix: printPrixNombre(m.p)})))
+      })).filter(g => g.lignes.length);
+      if (!groupes.length) ctrl.push('ℹ️ Encart des suppléments : aucun groupe d\'options coché — il n\'est pas imprimé.');
+      else suppl = {titre: String(sp.titre || '').trim() || 'Suppléments', note: String(sp.note || '').trim(),
+                    apres: sections.some(x => x.id === sp.apres) ? sp.apres : '', groupes};
+    }
+  } else if (sp.actif) {
     const c = printSupplCat(sp);
     if (!c) ctrl.push('ℹ️ Encart des suppléments : choisissez la catégorie qui contient vos suppléments (« Encart des suppléments »).');
     else {
@@ -6474,7 +6587,10 @@ function printDonneesFlyer(cfg, sections) {
       if (!lst.length) ctrl.push('ℹ️ Encart des suppléments : aucun article coché — il n\'est pas imprimé.');
       else suppl = {titre: String(sp.titre || '').trim() || printNettoie((c.name && c.name.fr) || ''), note: String(sp.note || '').trim(),
                     apres: sections.some(x => x.id === sp.apres) ? sp.apres : '',
-                    lignes: lst.map(it => ({nom: printNettoie((it.name && it.name.fr) || ''), prix: printPrixSuppl(it)}))};
+                    groupes: [{nom: '', lignes: printSupplParPrix(lst.filter(it => printPrixSuppl(it)).map(it => {
+                      const p = printPrixSuppl(it), v = parseFloat(p.replace(/[^\d,.]/g, '').replace(',', '.'));
+                      return {nom: printNettoie((it.name && it.name.fr) || ''), v: isNaN(v) ? 0 : v, prix: p};
+                    }))}]};
     }
   }
   // Réseaux sociaux (rubrique « Réseaux sociaux » du site) pour le bas du dos
@@ -6632,9 +6748,17 @@ function printGenererQrs(qrs, fin) {
     loadQRious(() => {
       try {
         manque.forEach(q => {
+          // 01/12/2026 : QR code dessiné sans marge (QRious le centre alors lui-même), puis posé au milieu d'une
+          // image avec une marge blanche égale des 4 côtés — avec une marge donnée à QRious, le code était décalé
+          // vers le haut et la gauche de son cadre.
           const c = document.createElement('canvas');
-          new QRious({element:c, value:q.url, size:600, background:'#ffffff', foreground:(currentDesign && currentDesign.texte) || '#2C2010', padding:24, level:'M'});
-          printQrCache[printQrCle(q)] = c.toDataURL('image/png');
+          new QRious({element:c, value:q.url, size:600, background:'#ffffff', foreground:(currentDesign && currentDesign.texte) || '#2C2010', level:'M'});
+          const marge = 24, f = document.createElement('canvas');
+          f.width = f.height = c.width + 2 * marge;
+          const cx = f.getContext('2d');
+          cx.fillStyle = '#ffffff'; cx.fillRect(0, 0, f.width, f.height);
+          cx.drawImage(c, marge, marge);
+          printQrCache[printQrCle(q)] = f.toDataURL('image/png');
         });
       } catch(e) {}
       terminer();
@@ -6919,8 +7043,8 @@ function printEngine() {
   .fl-cta{font-family:var(--fi);font-weight:700;font-size:calc(10pt * var(--c));letter-spacing:.16em;text-transform:uppercase;color:var(--texte);margin-top:calc(4.5mm * var(--c))}
   .fl-qrs{display:flex;justify-content:center;gap:5mm;margin-top:calc(2.5mm * var(--c));width:100%}
   .fl-qr{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;font-family:var(--fi);font-size:max(6.5pt,calc(7.5pt * var(--c)));color:var(--texte);line-height:1.4}
-  .fl-qr .im{padding:2mm;background:#fff;border:.3mm solid var(--rouge);flex:none}
-  .fl-qr .im img{display:block;width:26mm;height:26mm;image-rendering:pixelated}
+  .fl-qr .im{padding:1.5mm;background:#fff;border:.3mm solid var(--rouge);flex:none;line-height:0}
+  .fl-qr .im img{display:block;width:22mm;height:22mm;image-rendering:pixelated}
   .fl-qr b{font-family:var(--ft);font-weight:600;font-size:calc(11pt * var(--c));color:var(--rouge);margin-top:1.6mm;line-height:1.15}
   .fl-qr .h{color:var(--brun)}
   .fl-val{font-family:var(--fi);font-size:max(6.5pt,calc(7pt * var(--c)));color:var(--brun);margin-top:calc(3.5mm * var(--c));letter-spacing:.03em}
@@ -6937,11 +7061,11 @@ function printEngine() {
   .fl-sup{margin:calc(3mm * var(--s)) 0 calc(1mm * var(--s));border:.35mm solid var(--rouge);border-radius:2mm;background:#fff;padding:calc(2.2mm * var(--s)) calc(3.5mm * var(--s)) calc(2mm * var(--s))}
   .fl-sup .t{font-family:var(--ft);font-style:italic;font-weight:600;font-size:max(11pt,calc(15pt * var(--s)));color:var(--rouge);text-align:center;line-height:1.15}
   .fl-sup .nt{font-family:var(--fi);font-size:max(7pt,calc(8pt * var(--s)));color:var(--brun);text-align:center;margin-top:.6mm}
-  .fl-sup .l{display:grid;grid-template-columns:1fr 1fr;column-gap:6mm;margin-top:calc(1.6mm * var(--s))}
-  .fl-sup .l div{display:flex;align-items:baseline;font-family:var(--fi);font-size:max(7.5pt,calc(9pt * var(--s)));line-height:1.5;color:var(--texte);min-width:0}
-  .fl-sup .l span{font-weight:600}
-  .fl-sup .l i{flex:1 0 2mm;margin:0 1.2mm;border-bottom:.3mm dotted var(--brun);opacity:.45;transform:translateY(-.7mm)}
-  .fl-sup .l b{font-weight:700;color:var(--rouge);white-space:nowrap}
+  .fl-sup .gs{margin-top:calc(1.4mm * var(--s))}
+  .fl-sup .g{font-family:var(--fi);font-size:max(7pt,calc(8.5pt * var(--s)));line-height:1.35;color:var(--texte);padding:.5mm 0}
+  .fl-sup .gn{font-weight:700;font-size:max(6.5pt,calc(7.5pt * var(--s)));letter-spacing:.08em;text-transform:uppercase;color:var(--vert);margin-right:.6mm}
+  .fl-sup .g b{font-weight:700;color:var(--rouge);white-space:nowrap}
+  .fl-sup .g i{font-style:normal;color:var(--brun);opacity:.6}
   /* Bulle promo : photos rondes + bulle rouge dont la pointe vise les photos */
   .fl-bulle{display:flex;align-items:center;justify-content:center;gap:calc(5mm * var(--s));margin:calc(3.5mm * var(--s)) 0 calc(1mm * var(--s))}
   .fl-bulle .ph{display:flex;gap:calc(2.5mm * var(--s));flex:none}
@@ -7025,7 +7149,9 @@ function printEngine() {
   const supplHtml = () => {
     const S = D.suppl;
     return `<div class="fl-sup"><div class="t">${esc(S.titre)}</div>${S.note ? `<div class="nt">${esc(S.note)}</div>` : ''}`
-      + `<div class="l">${S.lignes.map(x => `<div><span>${esc(x.nom)}</span><i></i><b>${esc(x.prix)}</b></div>`).join('')}</div></div>`;
+      // Un paragraphe par groupe : « LÉGUMES Poivrons, Oignons… +1€ · Poires, Pommes de terre +1,50€ » (compact)
+      + `<div class="gs">${S.groupes.map(g => `<div class="g">${g.nom ? `<span class="gn">${esc(g.nom)}</span> ` : ''}`
+        + g.lignes.map(l => `${l.noms.map(esc).join(', ')}&nbsp;<b>${esc(l.prix)}</b>`).join('<i> · </i>') + '</div>').join('')}</div></div>`;
   };
   const bulleHtml = (cls, style) => {
     const Bu = D.bulle;
@@ -7455,11 +7581,22 @@ function printEngine() {
       // 1) chaque photo sous sa catégorie (par rangées de 3) quand son volet a la place
       const voletCat = {};
       groups.forEach((g, gi) => { const x = g.length ? res.pos[g[0]] : null; if (x && x.p < NV) voletCat[catGroupes[gi]] = x.p; });
-      const reste = [], parVolet = {};
+      const reste = [], parVolet = {}, rangs = [];
       photos.forEach(p => { const v = voletCat[p.cat]; if (v == null) reste.push(p); else (parVolet[v] = parVolet[v] || []).push(p); });
       Object.keys(parVolet).forEach(v => {
         const l = parVolet[v];
-        for (let i = 0; i < l.length; i += 3) { const lot = l.slice(i, i + 3); if (poser(+v, rangee(lot))) photosPlacees += lot.length; else reste.push(...lot); }
+        for (let i = 0; i < l.length; i += 3) {
+          const lot = l.slice(i, i + 3);
+          if (poser(+v, rangee(lot))) { photosPlacees += lot.length; rangs.push({v:+v, i:ajouts[+v].length - 1, lot}); }
+          else reste.push(...lot);
+        }
+      });
+      // 01/12/2026 : les photos qui n'ont pas trouvé de place sous leur catégorie complètent d'abord une rangée déjà
+      // posée (3 photos au plus) — même hauteur, donc sans prendre de place en plus
+      rangs.forEach(r => {
+        if (r.lot.length >= 3 || !reste.length) return;
+        while (r.lot.length < 3 && reste.length) { r.lot.push(reste.shift()); photosPlacees++; }
+        ajouts[r.v][r.i] = rangee(r.lot);
       });
       // 2) logo et réseaux sociaux en bas du dos (quand le dos est un volet de carte)
       const ds0 = D.dos || {};
@@ -7581,10 +7718,10 @@ function printEngine() {
     const deborde = () => { const b = fond ? cvEl.firstElementChild : null; return b ? b.scrollHeight > couv.clientHeight + 1 : cvEl.scrollHeight > couv.clientHeight + 1; };
     for (let c = 1; c > 0.4 && deborde(); c -= 0.05) cvEl.style.setProperty('--c', String(Math.round((c - 0.05) * 100) / 100));
     if (deborde()) avert.push('⚠️ La couverture est trop chargée et dépasse : retirez des éléments dans « Couverture du flyer ».');
-    // Contrôle des QR codes de commande : 25 mm au moins (01/12/2026 : 26 mm, pour laisser plus de place à la photo)
+    // Contrôle des QR codes de commande : 20 mm au moins (01/12/2026 : 22 mm, pour laisser plus de place à la photo)
     couv.querySelectorAll('.fl-qr .im img').forEach(im => {
       const mm = im.getBoundingClientRect().width / PX;
-      if (mm < 24.5) avert.push('⚠️ Un QR code de commande ne mesure que ' + mm.toFixed(0) + ' mm : 25 mm au moins sont conseillés.');
+      if (mm < 19.5) avert.push('⚠️ Un QR code de commande ne mesure que ' + mm.toFixed(0) + ' mm : 20 mm au moins sont conseillés.');
     });
     // Face intérieure
     for (let v = 0; v < 3; v++) dessiner(int, v * PW, v);
