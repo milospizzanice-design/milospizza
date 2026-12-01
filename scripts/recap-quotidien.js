@@ -149,7 +149,8 @@ function memeProduit(a, b) {
   const x = cleNom(a), y = cleNom(b);
   if (!x || !y) return false;
   if (x === y || x.includes(y) || y.includes(x)) return true;
-  const mots = (t) => t.split(' ').filter((m) => m.length >= 4);
+  const GENERIQUES = new Set(['pizza', 'pizzas', 'formule', 'menu', 'maison', 'classique', 'canette', 'bouteille']);
+  const mots = (t) => t.split(' ').filter((m) => m.length >= 4 && !GENERIQUES.has(m));
   const my = new Set(mots(y));
   return mots(x).some((m) => my.has(m));
 }
