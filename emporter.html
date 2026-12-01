@@ -5172,6 +5172,15 @@ function printCfg(fmt) {
   if (!c.dos || typeof c.dos !== 'object') c.dos = {};
   remplir(c.dos, {etabs:true, horaires:true, plus:true, qrs:true, mention:true, args:true, carte:false, marque:true});
   if (!Array.isArray(c.dos.qrsTypes)) c.dos.qrsTypes = ['surplace'];
+  // 01/12/2026 (flyer) : encart des suppléments = les articles d'une catégorie (cat ; vide = la catégorie cochée
+  // « liste de suppléments »), ex = articles retirés, apres = catégorie après laquelle il s'imprime (vide = place libre).
+  // Bulle promo : texte + note + photos de 1 à 3 plats ; place = 'carte' (place libre, de préférence le volet du 1er plat) ou 'couv'.
+  if (!c.suppl || typeof c.suppl !== 'object' || Array.isArray(c.suppl)) c.suppl = {};
+  remplir(c.suppl, {actif:true, cat:'', titre:'', note:'', apres:''});
+  if (!Array.isArray(c.suppl.ex)) c.suppl.ex = [];
+  if (!c.bulle || typeof c.bulle !== 'object' || Array.isArray(c.bulle)) c.bulle = {};
+  remplir(c.bulle, {actif:false, texte:'', note:'', place:'carte'});
+  if (!Array.isArray(c.bulle.plats)) c.bulle.plats = [];
   c.rows.forEach(r => {
     r.cols = [1, 2, 3].includes(r.cols) ? r.cols : 1;
     if (!Array.isArray(r.cells)) r.cells = [];
@@ -5843,14 +5852,14 @@ function renderPrintCouv() {
       </div>
       ${txt('promo', 'Bandeau d\'offre ' + petit('(facultatif, ex. « Livraison gratuite à Nice »)'), '', 60)}
       ${txt('promoNote', 'Conditions de l\'offre ' + petit('(petite ligne sous le bandeau, ex. « dès 20 € de commande, selon zone »)'), '', 90)}
-      ${cb('couv', 'qrsResto', '<b>QR codes de commande directe</b>, un par restaurant (3,2 cm, avec marge blanche)', cv)}
+      ${cb('couv', 'qrsResto', '<b>QR codes de commande directe</b>, un par restaurant (2,6 cm, avec marge blanche)', cv)}
       ${cv.qrsResto ? liens + `<label class="pr-opt" style="margin-left:1.4rem;"><input type="checkbox" ${cfg.suivi ? 'checked' : ''} onchange="printFlyerSet('suivi',this.checked)"> Suivre les scans de chaque QR code séparément ${petit('(le lien reçoit ?utm_source=flyer… : les visites apparaissent dans Google Analytics du site de commande, s\'il en a un)')}</label>` : ''}
       ${txt('cta', 'Titre au-dessus des QR codes ' + petit('(vide = « Commandez en direct »)'), 'Commandez en direct', 40)}
       ${cb('couv', 'etabs', 'Adresses et téléphones' + (cv.qrsResto ? ' (sous chaque QR code)' : ''), cv)}
       ${cb('couv', 'horaires', 'Horaires d\'ouverture' + (cv.qrsResto ? ' (sous chaque QR code)' : ''), cv)}
       ${cb('couv', 'qrs', 'QR codes généraux (les mêmes qu\'au dos)', cv)}
-      ${cb('couv', 'nouvelle', 'Mention « Nouvelle carte » (coin en haut)', cv)}
-      <label class="admin-label">Carte et tarifs valables jusqu'au ${petit('(vide = mention non imprimée)')}</label>
+      ${cb('couv', 'nouvelle', 'Mention « Nouvelle carte » (en haut à gauche)', cv)}
+      <label class="admin-label">Carte et tarifs valables jusqu'au ${petit('(en haut à droite de la couverture ; vide = mention non imprimée)')}</label>
       <input type="date" class="admin-input" value="${printEsc(cv.validite || '')}" onchange="printCouvSet('couv','validite',this.value)">
       ${txt('label', 'Texte en bas de la couverture', printSrc(cfg.source).couv, 60)}
       <p class="pr-aide" style="margin-top:0.3rem;">Vide = « ${printEsc(printSrc(cfg.source).couv)} ». Les restaurants affichés sont ceux cochés dans « Contenu à afficher ». Tout se réduit automatiquement pour tenir sur la couverture, sauf les QR codes qui gardent leur taille.</p>
@@ -5868,6 +5877,7 @@ function renderPrintCouv() {
       ${typesDos}
       ${cb('dos', 'mention', 'Mention en bas de page', ds)}`}
     </div>
+    ${printCarteSupplBulle(cfg)}
     <div class="pr-card">
       <div class="pr-card-hd"><b>Plats mis en valeur et fichier pour l'imprimeur</b></div>
       <p class="pr-aide">Dans « Contenu à afficher », touchez une catégorie : chaque plat peut recevoir une mention (Nouveauté, Végétarien, Exclusivité d'un restaurant…, ${PRINT_MENTIONS_MAX} au plus sur le flyer) et sa photo. Les photos se placent toutes seules dans la place libre des volets, sans être déformées.</p>
@@ -5879,7 +5889,94 @@ function printCouvSet(zone, k, v) {
   const cfg = printCfg(printFmtAffiche || printFmt());
   if (!cfg[zone]) return;
   cfg[zone][k] = v;
-  if (k === 'photo' || k === 'qrsResto' || k === 'carte') renderPrintCouv();
+  if (k === 'photo' || k === 'qrsResto' || k === 'carte' || ((zone === 'suppl' || zone === 'bulle') && (k === 'actif' || k === 'cat'))) renderPrintCouv();
+  printApercuPlanifie();
+}
+// ── Flyer (01/12/2026) : encart des suppléments et bulle promo ──
+function printCarteSupplBulle(cfg) {
+  const sp = cfg.suppl, bu = cfg.bulle;
+  const petit = t => `<span style="font-size:0.65rem;color:#aaa;">${t}</span>`;
+  const cbZ = (zone, k, lbl, o) => `<label class="pr-opt"><input type="checkbox" ${o[k] ? 'checked' : ''} onchange="printCouvSet('${zone}','${k}',this.checked)"> ${lbl}</label>`;
+  const txtZ = (zone, o, k, lbl, ph, max) => `<label class="admin-label">${lbl}</label>
+      <input class="admin-input" value="${printEsc(o[k] || '')}" maxlength="${max || 80}" placeholder="${printEsc(ph || '')}" oninput="printCouvSet('${zone}','${k}',this.value)">`;
+  const nomCat = c => printNettoie((c.name && c.name.fr) || c.id);
+  const actives = cats.filter(c => !c.archived);
+  // Encart des suppléments
+  const catS = printSupplCat(sp);
+  const exS = new Set(sp.ex || []);
+  const artS = catS ? items.filter(it => it.cat === catS.id && !it.archived) : [];
+  const ordre = printOrdonner(cfg, printCats(cfg.source)).filter(c => !(cfg.exCats || []).includes(c.id));
+  let htmlS = `<div class="pr-card">
+      <div class="pr-card-hd"><b>Encart des suppléments</b></div>
+      ${cbZ('suppl', 'actif', 'Imprimer la liste des suppléments dans un encadré', sp)}`;
+  if (sp.actif) {
+    htmlS += `<label class="admin-label">Catégorie qui contient les suppléments</label>
+      <select class="cat-select" style="font-size:0.8rem;" onchange="printCouvSet('suppl','cat',this.value)">
+        <option value="">${catS && !sp.cat ? '(catégorie « liste de suppléments »)' : '— choisir —'}</option>
+        ${actives.map(c => `<option value="${printEsc(c.id)}" ${sp.cat === c.id ? 'selected' : ''}>${printEsc(nomCat(c))}</option>`).join('')}
+      </select>`
+      + (catS ? (artS.length ? `<div style="margin:0.35rem 0 0.2rem 0.2rem;">${artS.map(it => `<label style="display:flex;gap:0.4rem;align-items:baseline;font-size:0.74rem;font-family:'Montserrat',sans-serif;margin:0.15rem 0;">
+            <input type="checkbox" ${exS.has(it.id) ? '' : 'checked'} onchange="printSupplArticle('${printEsc(it.id)}',this.checked)">
+            <span style="flex:1">${printEsc(printNettoie((it.name && it.name.fr) || ''))}</span><span style="color:${printPrixSuppl(it) ? '#999' : '#B91C1C'}">${printEsc(printPrixSuppl(it) || 'sans prix')}</span></label>`).join('')}</div>`
+              : '<p class="pr-erreur">Cette catégorie n\'a aucun article.</p>')
+        : '<p class="pr-aide">Choisissez la catégorie de la carte qui liste vos suppléments (elle peut être masquée sur le site).</p>')
+      + txtZ('suppl', sp, 'titre', 'Titre de l\'encart ' + petit('(vide = nom de la catégorie)'), catS ? nomCat(catS) : 'Suppléments', 50)
+      + txtZ('suppl', sp, 'note', 'Petite ligne sous le titre ' + petit('(facultatif, ex. « sur toutes nos pizzas »)'), '', 70)
+      + `<label class="admin-label">Emplacement</label>
+      <select class="cat-select" style="font-size:0.8rem;" onchange="printCouvSet('suppl','apres',this.value)">
+        <option value="">Dans la place libre des volets</option>
+        ${ordre.map(c => `<option value="${printEsc(c.id)}" ${sp.apres === c.id ? 'selected' : ''}>Après « ${printEsc(nomCat(c))} »</option>`).join('')}
+      </select>
+      <p class="pr-aide">« Après une catégorie » : l'encart fait partie de la carte, sa place est toujours réservée. « Place libre » : il n'est imprimé que s'il reste de la place.</p>`;
+  }
+  htmlS += '</div>';
+  // Bulle promo
+  const avecPhoto = items.filter(it => !it.archived && (it.photo || (cfg.photosFlyer || {})[it.id]));
+  const parCat = actives.map(c => ({c, its: avecPhoto.filter(it => it.cat === c.id)})).filter(x => x.its.length);
+  const selPlat = i => `<select class="cat-select" style="font-size:0.8rem;margin-bottom:0.3rem;" onchange="printBullePlat(${i},this.value)">
+        <option value="">${i ? '— aucun —' : '— choisir un plat —'}</option>
+        ${parCat.map(x => `<optgroup label="${printEsc(nomCat(x.c))}">${x.its.map(it => `<option value="${printEsc(it.id)}" ${bu.plats[i] === it.id ? 'selected' : ''}>${printEsc(printNettoie((it.name && it.name.fr) || ''))}</option>`).join('')}</optgroup>`).join('')}
+      </select>`;
+  let htmlB = `<div class="pr-card">
+      <div class="pr-card-hd"><b>Bulle promo</b></div>
+      ${cbZ('bulle', 'actif', 'Imprimer une bulle promo (texte personnalisé + photos de plats)', bu)}`;
+  if (bu.actif) {
+    htmlB += txtZ('bulle', bu, 'texte', 'Texte de la bulle', 'ex. Craquez pour nos desserts maison !', 60)
+      + txtZ('bulle', bu, 'note', 'Petite ligne ' + petit('(facultatif, ex. « dès 7 € »)'), '', 70)
+      + `<label class="admin-label">Photos de plats ${petit('(3 au plus ; seuls les plats qui ont une photo sont proposés)')}</label>
+      ${[0, 1, 2].map(selPlat).join('')}
+      <label class="admin-label">Emplacement</label>
+      <select class="cat-select" style="font-size:0.8rem;" onchange="printCouvSet('bulle','place',this.value)">
+        <option value="carte" ${bu.place !== 'couv' ? 'selected' : ''}>Dans la carte (place libre, de préférence près du 1er plat)</option>
+        <option value="couv" ${bu.place === 'couv' ? 'selected' : ''}>Sur la photo de la couverture</option>
+      </select>
+      <p class="pr-aide">Dans la carte, la bulle passe avant les photos de plats ; s'il ne reste pas assez de place, un message le signale. Les plats de la bulle ne sont pas répétés dans les photos des volets.</p>`;
+  }
+  htmlB += '</div>';
+  return htmlS + htmlB;
+}
+// Catégorie de l'encart : celle choisie, sinon celle cochée « liste de suppléments » (écran Menu)
+function printSupplCat(sp) {
+  const actives = cats.filter(c => !c.archived);
+  return (sp && sp.cat) ? (actives.find(c => c.id === sp.cat) || null) : (actives.find(c => c.isSupplementsCategory) || null);
+}
+// Prix d'un supplément : son prix tel quel (« 1,5€ »), précédé de « + »
+function printPrixSuppl(it) {
+  const p = printNettoie(it.price || it.priceEmporter || '').trim();
+  return p ? (/^\+/.test(p) ? p : '+' + p) : '';
+}
+function printSupplArticle(id, garde) {
+  const sp = printCfg(printFmtAffiche || printFmt()).suppl;
+  sp.ex = (sp.ex || []).filter(x => x !== id);
+  if (!garde) sp.ex.push(id);
+  printApercuPlanifie();
+}
+function printBullePlat(i, id) {
+  const bu = printCfg(printFmtAffiche || printFmt()).bulle;
+  const l = [0, 1, 2].map(j => bu.plats[j] || '');
+  l[i] = id;
+  bu.plats = l.filter((x, j) => x && l.indexOf(x) === j);
+  renderPrintCouv();
   printApercuPlanifie();
 }
 // Réglages du flyer rangés directement dans le format (suivi des scans, arguments, fonds perdus)
@@ -6343,9 +6440,43 @@ function printDonneesFlyer(cfg, sections) {
   // Photo propre au flyer (cfg.photosFlyer) sinon celle du site ; cat = catégorie, pour la placer sous elle
   const phFlyer = cfg.photosFlyer || {};
   const lienPhoto = p => { try { return new URL(p, location.href).href; } catch(e) { return p; } };
-  const photosPlats = (cfg.photosPlats || []).map(id => items.find(it => it.id === id))
-    .filter(it => it && !it.archived && (phFlyer[it.id] || it.photo))
-    .map(it => ({nom: printNettoie((it.name && it.name.fr) || ''), cat: it.cat, photo: phFlyer[it.id] ? lienPhoto(phFlyer[it.id]) : cld(it.photo, 900)}));
+  const photoDe = it => ({nom: printNettoie((it.name && it.name.fr) || ''), cat: it.cat, photo: phFlyer[it.id] ? lienPhoto(phFlyer[it.id]) : cld(it.photo, 900)});
+  const avecSaPhoto = it => it && !it.archived && (phFlyer[it.id] || it.photo);
+  // Bulle promo (01/12/2026) : ses plats ne sont pas répétés dans les photos des volets
+  let bulle = null;
+  const bu = cfg.bulle || {};
+  if (bu.actif) {
+    const plats = (bu.plats || []).map(id => items.find(it => it.id === id)).filter(avecSaPhoto).slice(0, 3);
+    const texte = String(bu.texte || '').trim();
+    if (!texte && !plats.length) ctrl.push('ℹ️ Bulle promo : ni texte ni plat choisi (« Bulle promo ») — elle n\'est pas imprimée.');
+    else {
+      const ids = new Set(sections.map(x => x.id));
+      const p1 = plats.find(it => ids.has(it.cat));
+      bulle = {texte, note: String(bu.note || '').trim(), place: bu.place === 'couv' ? 'couv' : 'carte',
+               cat: p1 ? p1.cat : '', photos: plats.map(photoDe), ids: plats.map(it => it.id)};
+    }
+  }
+  const dansBulle = new Set(bulle ? bulle.ids : []);
+  const photosPlats = (cfg.photosPlats || []).filter(id => !dansBulle.has(id)).map(id => items.find(it => it.id === id))
+    .filter(avecSaPhoto)
+    .map(photoDe);
+  // Encart des suppléments (01/12/2026)
+  let suppl = null;
+  const sp = cfg.suppl || {};
+  if (sp.actif) {
+    const c = printSupplCat(sp);
+    if (!c) ctrl.push('ℹ️ Encart des suppléments : choisissez la catégorie qui contient vos suppléments (« Encart des suppléments »).');
+    else {
+      const ex = new Set(sp.ex || []);
+      const lst = items.filter(it => it.cat === c.id && !it.archived && !ex.has(it.id));
+      const sansPrixS = lst.filter(it => !printPrixSuppl(it)).map(it => printNettoie((it.name && it.name.fr) || ''));
+      if (sansPrixS.length) ctrl.push('⚠️ Supplément' + (sansPrixS.length > 1 ? 's' : '') + ' sans prix : ' + sansPrixS.join(', ') + '.');
+      if (!lst.length) ctrl.push('ℹ️ Encart des suppléments : aucun article coché — il n\'est pas imprimé.');
+      else suppl = {titre: String(sp.titre || '').trim() || printNettoie((c.name && c.name.fr) || ''), note: String(sp.note || '').trim(),
+                    apres: sections.some(x => x.id === sp.apres) ? sp.apres : '',
+                    lignes: lst.map(it => ({nom: printNettoie((it.name && it.name.fr) || ''), prix: printPrixSuppl(it)}))};
+    }
+  }
   // Réseaux sociaux (rubrique « Réseaux sociaux » du site) pour le bas du dos
   const reseaux = (typeof socialConfig !== 'undefined' && typeof SOCIAL_SVGS !== 'undefined')
     ? [['instagram', 'Instagram'], ['facebook', 'Facebook']].map(([k, nomR]) => {
@@ -6353,7 +6484,7 @@ function printDonneesFlyer(cfg, sections) {
         return h ? {k, nom: nomR, handle: h, svg: SOCIAL_SVGS[k] || ''} : null;
       }).filter(Boolean) : [];
   const lignes = s => String(s || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
-  return {qrsResto, photosPlats, reseaux, args: lignes(cfg.args), validiteTxt, bleed: !!cfg.bleed, controles: ctrl};
+  return {qrsResto, photosPlats, suppl, bulle, reseaux, args: lignes(cfg.args), validiteTxt, bleed: !!cfg.bleed, controles: ctrl};
 }
 
 // Catégories dans l'ordre choisi pour ce format (sinon celui de la carte) ; une catégorie pas encore classée garde
@@ -6788,12 +6919,44 @@ function printEngine() {
   .fl-cta{font-family:var(--fi);font-weight:700;font-size:calc(10pt * var(--c));letter-spacing:.16em;text-transform:uppercase;color:var(--texte);margin-top:calc(4.5mm * var(--c))}
   .fl-qrs{display:flex;justify-content:center;gap:5mm;margin-top:calc(2.5mm * var(--c));width:100%}
   .fl-qr{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;font-family:var(--fi);font-size:max(6.5pt,calc(7.5pt * var(--c)));color:var(--texte);line-height:1.4}
-  .fl-qr .im{padding:2.5mm;background:#fff;border:.3mm solid var(--rouge);flex:none}
-  .fl-qr .im img{display:block;width:32mm;height:32mm;image-rendering:pixelated}
+  .fl-qr .im{padding:2mm;background:#fff;border:.3mm solid var(--rouge);flex:none}
+  .fl-qr .im img{display:block;width:26mm;height:26mm;image-rendering:pixelated}
   .fl-qr b{font-family:var(--ft);font-weight:600;font-size:calc(11pt * var(--c));color:var(--rouge);margin-top:1.6mm;line-height:1.15}
   .fl-qr .h{color:var(--brun)}
   .fl-val{font-family:var(--fi);font-size:max(6.5pt,calc(7pt * var(--c)));color:var(--brun);margin-top:calc(3.5mm * var(--c));letter-spacing:.03em}
   .fl-new{position:absolute;top:0;right:0;z-index:4;background:var(--vert);color:#fff;font-family:var(--fi);font-weight:700;font-size:7.5pt;letter-spacing:.18em;text-transform:uppercase;padding:1.4mm 3mm}
+  /* 01/12/2026 : bande du haut de la couverture — « Nouvelle carte » à gauche, date de validité à droite */
+  .fl-haut{display:flex;align-items:center;gap:3mm}
+  .fl-haut .fl-new{position:static;padding:.9mm 2.4mm;font-size:6.5pt}
+  .fl-haut .fl-date{margin-left:auto;font-family:var(--fi);font-weight:600;font-size:7pt;letter-spacing:.03em;color:var(--brun);background:var(--creme);padding:.6mm 1.8mm;border-radius:1mm;white-space:nowrap}
+  .fl-haut .fl-date b{color:var(--rouge);font-weight:700}
+  /* Photo de couverture encadrée : prend toute la hauteur libre (la hauteur indiquée est un minimum) */
+  .cover .encart{position:relative;flex:1 1 auto;min-height:calc(78mm * var(--c));height:auto;max-height:150mm}
+  .cover.avec-infos .encart{height:auto;min-height:calc(58mm * var(--c))}
+  /* Encart des suppléments (taille liée au texte de la carte, avec des minimums lisibles) */
+  .fl-sup{margin:calc(3mm * var(--s)) 0 calc(1mm * var(--s));border:.35mm solid var(--rouge);border-radius:2mm;background:#fff;padding:calc(2.2mm * var(--s)) calc(3.5mm * var(--s)) calc(2mm * var(--s))}
+  .fl-sup .t{font-family:var(--ft);font-style:italic;font-weight:600;font-size:max(11pt,calc(15pt * var(--s)));color:var(--rouge);text-align:center;line-height:1.15}
+  .fl-sup .nt{font-family:var(--fi);font-size:max(7pt,calc(8pt * var(--s)));color:var(--brun);text-align:center;margin-top:.6mm}
+  .fl-sup .l{display:grid;grid-template-columns:1fr 1fr;column-gap:6mm;margin-top:calc(1.6mm * var(--s))}
+  .fl-sup .l div{display:flex;align-items:baseline;font-family:var(--fi);font-size:max(7.5pt,calc(9pt * var(--s)));line-height:1.5;color:var(--texte);min-width:0}
+  .fl-sup .l span{font-weight:600}
+  .fl-sup .l i{flex:1 0 2mm;margin:0 1.2mm;border-bottom:.3mm dotted var(--brun);opacity:.45;transform:translateY(-.7mm)}
+  .fl-sup .l b{font-weight:700;color:var(--rouge);white-space:nowrap}
+  /* Bulle promo : photos rondes + bulle rouge dont la pointe vise les photos */
+  .fl-bulle{display:flex;align-items:center;justify-content:center;gap:calc(5mm * var(--s));margin:calc(3.5mm * var(--s)) 0 calc(1mm * var(--s))}
+  .fl-bulle .ph{display:flex;gap:calc(2.5mm * var(--s));flex:none}
+  .fl-bulle figure{margin:0;width:max(19mm,calc(26mm * var(--s)));text-align:center}
+  .fl-bulle figure img{display:block;width:100%;aspect-ratio:1;border-radius:50%;object-fit:cover;background:#fff;border:.45mm solid var(--rouge);padding:.8mm}
+  .fl-bulle figcaption{font-family:var(--fi);font-weight:700;font-size:max(6pt,calc(6.5pt * var(--s)));letter-spacing:.06em;text-transform:uppercase;color:var(--texte);margin-top:1.2mm;line-height:1.2}
+  .fl-bulle .bu{position:relative;flex:0 1 auto;min-width:0;max-width:78mm;background:var(--rouge);color:#fff;border-radius:7mm;padding:calc(3mm * var(--s)) calc(5mm * var(--s));text-align:center}
+  .fl-bulle .ph + .bu:before{content:"";position:absolute;left:-2.6mm;top:50%;margin-top:-2.4mm;border-style:solid;border-width:2.4mm 3mm 2.4mm 0;border-color:transparent var(--rouge) transparent transparent}
+  .fl-bulle .bu b{display:block;font-family:var(--ft);font-style:italic;font-weight:600;font-size:max(11pt,calc(15pt * var(--s)));line-height:1.15}
+  .fl-bulle .bu span{display:block;font-family:var(--fi);font-weight:600;font-size:max(7pt,calc(8pt * var(--s)));margin-top:1mm;opacity:.95}
+  /* Bulle sur la photo de couverture : comme un autocollant, en bas de la photo */
+  .fl-bulle.sur-photo{position:absolute;left:0;right:0;bottom:2.5mm;margin:0;--s:.8;gap:3mm}
+  .fl-bulle.sur-photo figure img{border-color:#fff;box-shadow:0 .6mm 2mm rgba(0,0,0,.35)}
+  .fl-bulle.sur-photo figcaption{display:none}
+  .fl-bulle.sur-photo .bu{box-shadow:0 .6mm 2mm rgba(0,0,0,.35)}
   .fl-args{display:inline-block;margin-top:3.5mm;font-family:var(--fi);font-size:max(8pt,calc(8.5pt * var(--u)));color:var(--texte);line-height:1.55;text-align:left}
   .fl-args div{display:flex;gap:2mm;align-items:baseline}
   .fl-args i{flex:none;width:1.5mm;height:1.5mm;background:var(--rouge);transform:rotate(45deg)}
@@ -6858,6 +7021,20 @@ function printEngine() {
     return '';
   }
 
+  // Flyer (01/12/2026) : encart des suppléments et bulle promo
+  const supplHtml = () => {
+    const S = D.suppl;
+    return `<div class="fl-sup"><div class="t">${esc(S.titre)}</div>${S.note ? `<div class="nt">${esc(S.note)}</div>` : ''}`
+      + `<div class="l">${S.lignes.map(x => `<div><span>${esc(x.nom)}</span><i></i><b>${esc(x.prix)}</b></div>`).join('')}</div></div>`;
+  };
+  const bulleHtml = (cls, style) => {
+    const Bu = D.bulle;
+    const ph = Bu.photos.length ? `<div class="ph">${Bu.photos.map(p => `<figure><img src="${esc(p.photo)}" alt=""><figcaption>${esc(p.nom)}</figcaption></figure>`).join('')}</div>` : '';
+    const bu = (Bu.texte || Bu.note) ? `<div class="bu">${Bu.texte ? `<b>${esc(Bu.texte)}</b>` : ''}${Bu.note ? `<span>${esc(Bu.note)}</span>` : ''}</div>` : '';
+    return `<div class="fl-bulle${cls ? ' ' + cls : ''}"${style ? ` style="${style}"` : ''}>${ph}${bu}</div>`;
+  };
+  let supplDansCarte = false;
+
   // ── Disposition automatique : blocs à placer, regroupés par catégorie (une catégorie = un groupe jamais coupé) ──
   const blocks = [];
   const groups = [];
@@ -6868,6 +7045,8 @@ function printEngine() {
     D.sections.forEach(sec => {
       const g = [];
       catBlocs(sec).forEach(b => { g.push(blocks.length); blocks.push(b); });
+      // Flyer : encart des suppléments à la suite de la catégorie choisie (même volet, place réservée)
+      if (D.fmt === 'trifold' && D.suppl && D.suppl.apres === sec.id) { g.push(blocks.length); blocks.push({keep:false, html:supplHtml()}); supplDansCarte = true; }
       groups.push(g); titres.push(sec.title); nvGroupes.push(!!sec.nv); catGroupes.push(sec.id);
     });
     // A4 / A5 : bloc « Infos pratiques » à la fin de la carte (taille liée au texte de la carte)
@@ -7210,6 +7389,8 @@ function printEngine() {
       setS(trouve);
       const res = placerRangees(colW, gapV, avail);
       signalerRangees(res, 'volet');
+      if (D.suppl) avert.push('ℹ️ Disposition manuelle : l\'encart des suppléments n\'est imprimé qu\'en disposition automatique.');
+      if (D.bulle && D.bulle.place === 'carte') avert.push('ℹ️ Disposition manuelle : la bulle promo n\'est imprimée qu\'en disposition automatique (ou sur la couverture).');
       dessiner = (face, x0, v) => dessinerRangees(face, res, v, x0 + m + B, m + B, colW, gapV);
     } else {
       // Marge de sécurité (30/11/2026) : volets remplis à 97 % au plus — un téléphone ou une tablette n'affiche pas
@@ -7250,6 +7431,23 @@ function printEngine() {
         occupe[v] += he + (occupe[v] ? ecart : 0);
         return true;
       };
+      // Encart des suppléments (sans catégorie choisie) puis bulle promo, avant les photos de plats : dans le volet
+      // préféré s'il a la place (bulle : celui de la catégorie de son 1er plat), sinon celui qui a le plus de place libre
+      const poserOuLibre = (html, pref) => {
+        const he = mesurerHtml(html, colW) * PX;
+        let best = (pref != null && pref >= 0 && pref < NV && libreDe(pref) >= he) ? pref : -1;
+        if (best < 0) for (let v = 0; v < NV; v++) if (libreDe(v) >= he && (best < 0 || libreDe(v) > libreDe(best))) best = v;
+        if (best < 0) return false;
+        ajouts[best].push(html); occupe[best] += he + (occupe[best] ? ecart : 0);
+        return true;
+      };
+      if (D.suppl && !supplDansCarte && !poserOuLibre(supplHtml()))
+        avert.push('⚠️ Pas assez de place libre pour l\'encart des suppléments : choisissez « Après une catégorie » dans « Encart des suppléments », ou retirez un plat.');
+      if (D.bulle && D.bulle.place === 'carte') {
+        const gB = catGroupes.indexOf(D.bulle.cat);
+        const xB = gB >= 0 && groups[gB].length ? res.pos[groups[gB][0]] : null;
+        if (!poserOuLibre(bulleHtml(), xB ? xB.p : null)) avert.push('⚠️ Pas assez de place libre dans les volets pour la bulle promo : retirez un plat, ou mettez-la sur la couverture.');
+      }
       const rangee = lot => `<div class="fl-ph">${lot.map(p => `<figure><img src="${esc(p.photo)}" alt=""><figcaption>${esc(p.nom)}</figcaption></figure>`).join('')}</div>`;
       // Pas de photos tant que toute la carte ne rentre pas : la place sert d'abord aux plats
       const photos = (tropLong || res.nPages > NV) ? [] : (D.photosPlats || []).filter(p => p.photo);
@@ -7342,6 +7540,7 @@ function printEngine() {
     const avecPhoto = !!(cv.photo && D.photo);
     const fond = avecPhoto && cv.photoStyle === 'fond';
     const qrR = cv.qrsResto ? qrsResto : [];
+    const bulleCouv = !!(D.bulle && D.bulle.place === 'couv');
     // Un QR code de commande par restaurant, avec son nom, ses coordonnées et ses horaires ; taille fixe (jamais réduite)
     const cartesQr = qrR.length ? `<div class="fl-cta">${esc(cv.cta || 'Commandez en direct')}</div>
       <div class="fl-qrs">${qrR.map(q => `<div class="fl-qr"><div class="im"><img src="${esc(q.img)}" alt=""></div><b>${esc(q.label)}</b>`
@@ -7352,12 +7551,12 @@ function printEngine() {
     const partiesCouv = (cv.logo && D.logo ? `<img class="logo" src="${esc(D.logo)}" alt="">` : '')
       + (cv.nom && D.nom ? `<div class="nom">${esc(D.nom)}</div>` : '')
       + (cv.slogan && D.slogan ? `<div class="slogan">${esc(D.slogan)}</div>` : '')
-      + ((avecPhoto && !fond) ? `<div class="encart"><img src="${esc(D.photo)}" alt=""></div>` : orn('45%'))
+      + ((avecPhoto && !fond) ? `<div class="encart"><img src="${esc(D.photo)}" alt="">${bulleCouv ? bulleHtml('sur-photo') : ''}</div>` : orn('45%'))
+      + ((bulleCouv && !(avecPhoto && !fond)) ? bulleHtml('', '--s:calc(var(--c) * .75)') : '')
       + (cv.promo ? `<div class="fl-promo"><b>${esc(cv.promo)}</b>${cv.promoNote ? `<span>${esc(cv.promoNote)}</span>` : ''}</div>` : '')
       + cartesQr
       + (cv.label ? `<div class="la">${esc(cv.label)}</div>` : '')
-      + (infCouv ? `<div class="inf">${infCouv}</div>` : '')
-      + (D.validiteTxt ? `<div class="fl-val">Carte et tarifs valables jusqu'au ${esc(D.validiteTxt)}</div>` : '');
+      + (infCouv ? `<div class="inf">${infCouv}</div>` : '');
     if (fond) {
       // Photo sur toute la couverture (jusqu'au bord du papier, fonds perdus compris), texte dans un encadré clair
       const bg = document.createElement('div'); bg.className = 'couv-fond';
@@ -7365,20 +7564,27 @@ function printEngine() {
       bg.innerHTML = `<img src="${esc(D.photo)}" alt="">`;
       ext.appendChild(bg);
     }
-    const couv = frameEl(ext, B + 2 * PW + m, B + m, colW, colH);
+    // 01/12/2026 : bande du haut (« Nouvelle carte » à gauche, date de validité à droite), au-dessus du contenu
+    const hautH = (D.validiteTxt || cv.nouvelle) ? 6 : 0;
+    if (hautH) {
+      const haut = frameEl(ext, B + 2 * PW + m, B + m - 1.5, colW, hautH);
+      haut.classList.add('au-dessus', 'fl-haut');
+      haut.innerHTML = (cv.nouvelle ? '<div class="fl-new">Nouvelle carte</div>' : '')
+        + (D.validiteTxt ? `<div class="fl-date">Carte et tarifs valables jusqu'au <b>${esc(D.validiteTxt)}</b></div>` : '');
+    }
+    const couv = frameEl(ext, B + 2 * PW + m, B + m + hautH, colW, colH - hautH);
     couv.classList.add('au-dessus');
-    const compact = avecPhoto || !!infCouv || qrR.length > 0 || !!cv.promo;
+    const compact = avecPhoto || !!infCouv || qrR.length > 0 || !!cv.promo || bulleCouv;
     couv.innerHTML = `<div class="cover${compact ? ' compact' : ''}${(infCouv || qrR.length) ? ' avec-infos' : ''}">${fond ? `<div class="boite">${partiesCouv}</div>` : partiesCouv}</div>`;
-    if (cv.nouvelle) { const nv = document.createElement('div'); nv.className = 'fl-new'; nv.textContent = 'Nouvelle carte'; couv.appendChild(nv); }
     // La couverture doit tenir dans son volet : tout se réduit ensemble si besoin (sauf les QR codes de commande)
     const cvEl = couv.firstElementChild;
     const deborde = () => { const b = fond ? cvEl.firstElementChild : null; return b ? b.scrollHeight > couv.clientHeight + 1 : cvEl.scrollHeight > couv.clientHeight + 1; };
     for (let c = 1; c > 0.4 && deborde(); c -= 0.05) cvEl.style.setProperty('--c', String(Math.round((c - 0.05) * 100) / 100));
     if (deborde()) avert.push('⚠️ La couverture est trop chargée et dépasse : retirez des éléments dans « Couverture du flyer ».');
-    // Contrôle des QR codes de commande : 30 mm au moins
+    // Contrôle des QR codes de commande : 25 mm au moins (01/12/2026 : 26 mm, pour laisser plus de place à la photo)
     couv.querySelectorAll('.fl-qr .im img').forEach(im => {
       const mm = im.getBoundingClientRect().width / PX;
-      if (mm < 29.5) avert.push('⚠️ Un QR code de commande ne mesure que ' + mm.toFixed(0) + ' mm : 30 mm au moins sont conseillés.');
+      if (mm < 24.5) avert.push('⚠️ Un QR code de commande ne mesure que ' + mm.toFixed(0) + ' mm : 25 mm au moins sont conseillés.');
     });
     // Face intérieure
     for (let v = 0; v < 3; v++) dessiner(int, v * PW, v);
@@ -7668,7 +7874,7 @@ function printEngine() {
     const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href;
     l.onload = l.onerror = r; document.head.appendChild(l);
   }));
-  const imgs = [D.logo, D.photo].concat(qrs.map(q => q.img), (D.qrsVerso || []).map(q => q.img), qrsResto.map(q => q.img), (D.photosPlats || []).map(p => p.photo)).filter(Boolean)
+  const imgs = [D.logo, D.photo].concat(qrs.map(q => q.img), (D.qrsVerso || []).map(q => q.img), qrsResto.map(q => q.img), (D.photosPlats || []).map(p => p.photo), (D.bulle ? D.bulle.photos : []).map(p => p.photo)).filter(Boolean)
     .map(src => new Promise(r => { const i = new Image(); i.onload = i.onerror = r; i.src = src; }));
   const polices = Promise.all(feuilles).then(() => {
     if (!document.fonts || !document.fonts.load) return;
