@@ -270,13 +270,44 @@ async function main() {
   const fichePourProduit = {};
   mapping.forEach((m) => { if (m.confirmed && !m.ignore && m.produit_vendu_code) fichePourProduit[m.hiboutik_product_id] = m.produit_vendu_code; });
   let fichesParNom = {};
-  try { ((await sb('produits_vendus', 'select=code,nom&actif=eq.true')) || []).forEach((p) => { const k = cleNom(p.nom); if (k && !fichesParNom[k]) fichesParNom[k] = p.code; }); } catch (e) {}
-  const ficheParNom = (nom) => { const k = cleNom(nom); if (fichesParNom[k]) return fichesParNom[k]; const t = Object.keys(fichesParNom).find((x) => memeProduit(x, k)); return t ? fichesParNom[t] : null; };
-  const coutFiche = (restoId, code) => {
+  const categorieFiche = {};
+  try { ((await sb('produits_vendus', 'select=code,nom,categorie&actif=eq.true')) || []).forEach((p) => { categorieFiche[p.code] = p.categorie || ''; const k = cleNom(p.nom); if (k && !fichesParNom[k]) fichesParNom[k] = p.code; }); } catch (e) {}
+  // Correspondances plateformes → fiches, app_config « correspondances_plateformes » (JSON) :
+  //   {"produits":{"<nom sur la plateforme>":"<code fiche>"}, "options":{"<nom d'option>":"<code fiche>" | null},
+  //    "formules":["<nom de formule sur la plateforme>"], "moitie_moitie":["<code fiche>"]}
+  // « produits » passe avant le rapprochement par ressemblance des noms. « options » : une option à null est gratuite
+  // et sans matière (ex. « Pizza coupée »). « formules » : le coût vient des choix (pizza, boisson) relevés en options.
+  // « moitie_moitie » : pizza moitié-moitié, coût = moyenne des deux pizzas notées en commentaire du ticket, sinon
+  // moyenne des fiches de pizza.
+  const corr = (await config('correspondances_plateformes')) || {};
+  const indexer = (o) => { const out = {}; Object.entries(o || {}).forEach(([k, v]) => { const c = cleNom(k); if (c) out[c] = v; }); return out; };
+  const aliasProduits = indexer(corr.produits), aliasOptions = indexer(corr.options);
+  const formules = new Set((corr.formules || []).map(cleNom));
+  const moitieMoitie = new Set(corr.moitie_moitie || []);
+  const ficheParNom = (nom) => {
+    const k = cleNom(nom);
+    if (aliasProduits[k]) return aliasProduits[k];
+    if (fichesParNom[k]) return fichesParNom[k];
+    const t = Object.keys(fichesParNom).find((x) => memeProduit(x, k)); return t ? fichesParNom[t] : null;
+  };
+  // Option : correspondance déclarée, sinon nom identique à une fiche ; ressemblance seulement pour les choix d'une formule.
+  const ficheOption = (nom, choixFormule) => {
+    const k = cleNom(nom);
+    if (k in aliasOptions) return aliasOptions[k] || false; // false = option gratuite sans matière
+    if (fichesParNom[k]) return fichesParNom[k];
+    return choixFormule ? ficheParNom(nom) : null;
+  };
+  const optionsSansFiche = new Set();
+  const coutBrutFiche = (restoId, code) => {
     if (!code || !couts) return null;
     const c = (couts[restoId] || {})[code] || Object.values(couts).map((x) => x && typeof x === 'object' ? x[code] : null).find(Boolean);
     return c && num(c.cout) != null ? num(c.cout) : null;
   };
+  const coutMoyenPizzas = (restoId) => {
+    const l = Object.keys(categorieFiche).filter((c) => /pizza/i.test(categorieFiche[c]) && !moitieMoitie.has(c)).map((c) => coutBrutFiche(restoId, c)).filter((x) => x != null);
+    return l.length ? l.reduce((a, b) => a + b, 0) / l.length : null;
+  };
+  const coutFiche = (restoId, code) => (moitieMoitie.has(code) && coutBrutFiche(restoId, code) == null ? coutMoyenPizzas(restoId) : coutBrutFiche(restoId, code));
 
   // ── Données de la journée ───────────────────────────────────────────────────────────────────────────────
   console.log('Récap : ventes Hiboutik et plateformes');
@@ -329,10 +360,41 @@ async function main() {
     if (f) r.familles[f] = (r.familles[f] || 0) + q;
     if (f === 'Autres') { const n = String(nom || '?').trim(); r.autres[n] = (r.autres[n] || 0) + q; }
   };
-  const ajMatiere = (r, code, q, ca) => {
+  // coutTotal (facultatif) remplace q × coût de la fiche (pizzas moitié-moitié lues sur les tickets).
+  const ajMatiere = (r, code, q, ca, coutTotal) => {
     const c = coutFiche(r.id, code), m = r.matiere;
     m.qteTotale += q; if (ca != null) m.caProduits += ca; else m.caManquant = true;
-    if (c != null) { m.cout += q * c; m.qteCouverte += q; if (ca != null) m.caCouvert += ca; }
+    if (coutTotal != null) { m.cout += coutTotal; m.qteCouverte += q; if (ca != null) m.caCouvert += ca; }
+    else if (c != null) { m.cout += q * c; m.qteCouverte += q; if (ca != null) m.caCouvert += ca; }
+  };
+  // Formule de plateforme : son coût vient des choix relevés en options, elle compte donc comme couverte.
+  const ajFormule = (r, q, ca) => { const m = r.matiere; m.qteTotale += q; m.qteCouverte += q; if (ca != null) { m.caProduits += ca; m.caCouvert += ca; } else m.caManquant = true; };
+  // Option (supplément ou choix de formule) : s'ajoute au coût matière du produit, sans compter comme une vente à part.
+  const ajOption = (r, nom, q, choixFormule) => {
+    const code = ficheOption(nom, choixFormule);
+    if (code === false || !(q > 0)) return;
+    const c = code ? coutFiche(r.id, code) : null;
+    if (c != null) r.matiere.cout += q * c; else optionsSansFiche.add(String(nom).trim());
+  };
+  // Pizzas moitié-moitié vendues en caisse : les deux pizzas sont notées en commentaire de la ligne du ticket.
+  const coutMoitieMoitieCaisse = async (restoId, productIds, q) => {
+    const couts = [];
+    for (const v of ventes[restoId] || []) {
+      if (couts.length >= q) break;
+      for (const l of lignesDetail(await detailVente(v.id))) {
+        if (!productIds.has(String(l.product_id))) continue;
+        const txt = String(l.product_comments || l.comments || l.comment || l.line_item_comments || '').trim();
+        const parts = txt.split(/\s*(?:\/|\+|,|;|&|\bet\b|\s-\s)\s*/i).filter(Boolean).slice(0, 2);
+        const cs = parts.map((p) => coutFiche(restoId, ficheParNom(p))).filter((x) => x != null);
+        couts.push(cs.length === 2 ? (cs[0] + cs[1]) / 2 : null);
+      }
+    }
+    const moy = coutMoyenPizzas(restoId);
+    if (moy == null && !couts.some((x) => x != null)) return null;
+    let total = 0;
+    for (let i = 0; i < q; i++) total += couts[i] != null ? couts[i] : (moy || 0);
+    if (couts.length < q || couts.some((x) => x == null)) diagnostics.add('Pizza moitié-moitié sans les deux pizzas lisibles en commentaire : coût moyen d\'une pizza utilisé');
+    return total;
   };
 
   for (const id of ids) {
@@ -350,10 +412,12 @@ async function main() {
     }
     // Produits de la caisse (familles + coût matière)
     if (magasins[id] != null) {
-      (await produitsVendus(magasins[id], J)).forEach((l) => {
+      for (const l of await produitsVendus(magasins[id], J)) {
         ajFam(r, catProduit[l.product_id] || '', l.nom || nomProduit[l.product_id] || (Number(l.product_id) === 0 ? 'Saisie libre en caisse (sans produit)' : 'produit ' + l.product_id), l.quantite);
-        ajMatiere(r, fichePourProduit[l.product_id], l.quantite, l.ca);
-      });
+        const code = fichePourProduit[l.product_id];
+        const mm = moitieMoitie.has(code) ? await coutMoitieMoitieCaisse(id, new Set([String(l.product_id)]), l.quantite) : null;
+        ajMatiere(r, code, l.quantite, l.ca, mm);
+      }
     }
     // Plateformes hors caisse
     for (const p of plat.filter((x) => x.restaurant_id === id)) {
@@ -363,12 +427,25 @@ async function main() {
         const net = num(p.net) ?? ca;
         ajPlat(r, 'Deliveroo', ca, ca - net * (1 - commDeliveroo), num(p.commandes) || 0); // remises financées + commission
         ajEnc(r, 'Deliveroo', ca);
-        lignes.forEach((l) => { ajFam(r, l.categorie, l.nom, num(l.qte) || 0); if (norm(l.categorie) !== 'options') ajMatiere(r, ficheParNom(l.nom), num(l.qte) || 0, num(l.ca)); });
+        // Deliveroo donne les options à part (catégorie « Options ») : suppléments, et choix des formules (pizza, boisson).
+        const avecFormule = lignes.some((l) => norm(l.categorie) !== 'options' && formules.has(cleNom(l.nom)));
+        lignes.forEach((l) => {
+          const q = num(l.qte) || 0;
+          ajFam(r, l.categorie, l.nom, q);
+          if (norm(l.categorie) === 'options') ajOption(r, l.nom, q, avecFormule);
+          else if (formules.has(cleNom(l.nom))) ajFormule(r, q, num(l.ca));
+          else ajMatiere(r, ficheParNom(l.nom), q, num(l.ca));
+        });
       } else if (p.plateforme === 'delicity') {
         if (cmdRessaisie.has(p)) continue; // déjà comptée via le ticket de caisse
         ajPlat(r, 'Delicity', ca, Math.max(0, ca - (num(p.net) ?? ca)), num(p.commandes) || 1);
         ajEnc(r, 'Delicity', ca);
-        lignes.forEach((l) => { ajFam(r, categorieCarte(l.nom), l.nom, num(l.qte) || 0); ajMatiere(r, ficheParNom(l.nom), num(l.qte) || 0, num(l.ca)); });
+        lignes.forEach((l) => {
+          const q = num(l.qte) || 0, formule = formules.has(cleNom(l.nom));
+          ajFam(r, categorieCarte(l.nom), l.nom, q);
+          if (formule) ajFormule(r, q, num(l.ca)); else ajMatiere(r, ficheParNom(l.nom), q, num(l.ca));
+          (Array.isArray(l.options) ? l.options : []).forEach((o) => ajOption(r, o && o.nom, q, formule)); // suppléments, payants ou non
+        });
       } else {
         const k = p.plateforme.charAt(0).toUpperCase() + p.plateforme.slice(1);
         ajPlat(r, k, ca, Math.max(0, ca - (num(p.net) ?? ca)), num(p.commandes) || 0); ajEnc(r, k, ca);
@@ -376,6 +453,8 @@ async function main() {
       r.ca += ca; r.ht += ca / 1.1; r.commandes += num(p.commandes) || (p.plateforme === 'delicity' ? 1 : 0);
     }
   }
+
+  if (optionsSansFiche.size) diagnostics.add('Options des plateformes sans fiche (non comptées dans la matière) : ' + [...optionsSansFiche].sort().join(', ') + ' — à relier dans app_config › correspondances_plateformes');
 
   // Comparaisons : caisse Hiboutik du même jour l'an dernier, cumul du mois (caisse + plateformes enregistrées).
   console.log('Récap : cumuls du mois et N-1');
