@@ -749,12 +749,20 @@ async function menuSuivi(){
 }
 async function checkDemandesNouveautes(){
   if(!emp)return;
-  var ar=await db.from('demandes_absence').select('id,statut,type,date_debut,note_admin').eq('employee_id',emp.id).neq('statut','att');
-  var cr=await db.from('demandes_acompte').select('id,statut,montant,note_admin').eq('employee_id',emp.id).neq('statut','att');
+  var ar=await db.from('demandes_absence').select('id,statut,type,date_debut,date_fin,note_admin').eq('employee_id',emp.id).neq('statut','att');
+  var cr=await db.from('demandes_acompte').select('id,statut,montant,date_souhaitee,created_at,note_admin').eq('employee_id',emp.id).neq('statut','att');
   var seen=demSeenList();
-  var news=[];
-  (ar.data||[]).forEach(function(d){if(seen.indexOf('abs'+d.id)<0)news.push({kind:'abs',d:d});});
-  (cr.data||[]).forEach(function(d){if(seen.indexOf('aco'+d.id)<0)news.push({kind:'aco',d:d});});
+  var news=[],anciennes=[];
+  // 04/12/2026 : le message ne montre que les demandes récentes (absence terminée ou acompte versé il y a moins de
+  // 10 jours). Les plus anciennes — ex. acomptes du mois dernier — sont marquées vues sans message : la liste
+  // « vues » est gardée par tablette, donc elle repartait de zéro sur une autre tablette ou après un nettoyage du
+  // navigateur, et un acompte saisi après coup dans l'admin pour le mois passé apparaissait comme une nouveauté.
+  var lim=new Date();lim.setDate(lim.getDate()-10);
+  var limS=lim.getFullYear()+'-'+String(lim.getMonth()+1).padStart(2,'0')+'-'+String(lim.getDate()).padStart(2,'0');
+  var recente=function(dt){return !dt||String(dt).slice(0,10)>=limS;};
+  (ar.data||[]).forEach(function(d){if(seen.indexOf('abs'+d.id)>=0)return;if(recente(d.date_fin||d.date_debut))news.push({kind:'abs',d:d});else anciennes.push('abs'+d.id);});
+  (cr.data||[]).forEach(function(d){if(seen.indexOf('aco'+d.id)>=0)return;if(recente(d.date_souhaitee||d.created_at))news.push({kind:'aco',d:d});else anciennes.push('aco'+d.id);});
+  if(anciennes.length)demMarkSeen(anciennes);
   var badge=document.getElementById('suivi-badge');
   if(badge){
     if(news.length){badge.style.display='flex';badge.textContent=news.length;}

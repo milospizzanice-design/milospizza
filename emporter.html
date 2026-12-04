@@ -5995,8 +5995,11 @@ function printCarteSupplBulle(cfg) {
   if (sp.actif && hibDispo && sp.source === 'hib') {
     const lu = sp.hib && Array.isArray(sp.hib.mods);
     if (!lu && !printHibEnCours) setTimeout(printSupplHib, 0); // première fois : lecture automatique
-    const groupes = lu ? printHibGroupes(sp) : [];
-    const choisis = new Set(lu ? printHibGroupesChoisis(sp).map(g => g.id) : []);
+    // Groupes cochés d'abord, dans l'ordre d'impression (avec flèches pour le changer), puis les autres
+    const ordreChoisi = lu ? printHibGroupesChoisis(sp) : [];
+    const choisis = new Set(ordreChoisi.map(g => g.id));
+    const groupes = ordreChoisi.concat(lu ? printHibGroupes(sp).filter(g => !choisis.has(g.id)) : []);
+    const fleche = (g, i, sens) => `<button type="button" onclick="printSupplGroupeBouger(${JSON.stringify(g.id).replace(/"/g, '&quot;')},${sens})" ${(sens < 0 ? i === 0 : i === ordreChoisi.length - 1) ? 'disabled' : ''} style="border:1px solid #ddd;background:#fff;border-radius:4px;font-size:0.7rem;line-height:1;padding:0.15rem 0.35rem;cursor:pointer;${(sens < 0 ? i === 0 : i === ordreChoisi.length - 1) ? 'opacity:.25;' : ''}">${sens < 0 ? '↑' : '↓'}</button>`;
     htmlS += `<div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;margin:0.4rem 0;">
         <button type="button" class="aic-btn" onclick="printSupplHib()">🔄 Relire les options Hiboutik</button>
         <span id="printHibEtat" style="font-size:0.7rem;color:#888;">${lu ? 'Lu le ' + printEsc(sp.hib.date || '') + ' (' + sp.hib.mods.length + ' options)' : '⏳ Lecture…'}</span>
@@ -6010,8 +6013,8 @@ function printCarteSupplBulle(cfg) {
       </select>
       <div style="margin:0.35rem 0 0.2rem 0.2rem;">${groupes.map(g => `<label style="display:flex;gap:0.4rem;align-items:baseline;font-size:0.74rem;font-family:'Montserrat',sans-serif;margin:0.15rem 0;">
           <input type="checkbox" ${choisis.has(g.id) ? 'checked' : ''} onchange="printSupplGroupe(${JSON.stringify(g.id).replace(/"/g, '&quot;')},this.checked)">
-          <span style="flex:1">${printEsc(printHibJoli(g.nom))}</span><span style="color:#999">${g.n} option${g.n > 1 ? 's' : ''} payante${g.n > 1 ? 's' : ''}</span></label>`).join('') || '<p class="pr-aide">Aucun groupe d\'options avec cette écriture.</p>'}</div>
-      <p class="pr-aide">Les options gratuites (origan, base tomate…) et les options désactivées dans la caisse ne sont pas imprimées.</p>` : '');
+          <span style="flex:1">${printEsc(printHibJoli(g.nom))}</span><span style="color:#999">${g.n} option${g.n > 1 ? 's' : ''} payante${g.n > 1 ? 's' : ''}</span>${choisis.has(g.id) ? fleche(g, groupes.indexOf(g), -1) + fleche(g, groupes.indexOf(g), 1) : ''}</label>`).join('') || '<p class="pr-aide">Aucun groupe d\'options avec cette écriture.</p>'}</div>
+      <p class="pr-aide">Les groupes cochés s'impriment dans cet ordre : changez-le avec les flèches ↑ ↓. Les options gratuites (origan, base tomate…) et les options désactivées dans la caisse ne sont pas imprimées.</p>` : '');
   }
   if (sp.actif && (!hibDispo || sp.source !== 'hib')) {
     htmlS += `<label class="admin-label">Catégorie qui contient les suppléments</label>
@@ -6121,10 +6124,21 @@ function printHibGroupes(sp) {
 // (ex. « Légumes » et « LEGUMES ») — ce sont les suppléments ; les formules n'existent qu'une fois.
 function printHibGroupesChoisis(sp) {
   const gs = printHibGroupes(sp);
-  if (Array.isArray(sp.groupes)) return gs.filter(g => sp.groupes.includes(g.id));
+  // 04/12/2026 : groupes imprimés dans l'ordre réglé (flèches ↑ ↓), pas dans celui de la caisse
+  if (Array.isArray(sp.groupes)) return sp.groupes.map(id => gs.find(g => g.id === id)).filter(Boolean);
   const norm = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/s$/, '');
   const tetes = ((sp.hib && sp.hib.mods) || []).filter(m => !m.g);
   return gs.filter(g => g.n && tetes.some(t => t.i !== g.id && norm(t.l) === norm(g.nom) && printHibCasse(t.l) !== printHibCasse(g.nom)));
+}
+function printSupplGroupeBouger(id, sens) {
+  const sp = printCfg(printFmtAffiche || printFmt()).suppl;
+  const l = printHibGroupesChoisis(sp).map(g => g.id);
+  const i = l.indexOf(id), j = i + sens;
+  if (i < 0 || j < 0 || j >= l.length) return;
+  l[i] = l[j]; l[j] = id;
+  sp.groupes = l;
+  renderPrintCouv();
+  printApercuPlanifie();
 }
 function printSupplGroupe(id, oui) {
   const sp = printCfg(printFmtAffiche || printFmt()).suppl;
