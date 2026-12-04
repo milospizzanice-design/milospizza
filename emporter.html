@@ -1883,7 +1883,7 @@ function renderMenu() {
 
   // Sections
   document.getElementById('main').innerHTML = activeCats.map((c,i)=>{
-    const catItems = items.filter(it=>it.cat===c.id && !it.archived && it.dispoEmporter!==false && subcatVisible(c,it.subcat,'dispoEmporter'));
+    const catItems = items.filter(it=>it.cat===c.id && !it.archived && it.dispoEmporter!==false && it.lieuEmp!==false && subcatVisible(c,it.subcat,'dispoEmporter'));
     const subcats = [...new Set(catItems.map(it=>it.subcat).filter(Boolean))];
     const topItems = catItems.filter(it=>!it.subcat);
     
@@ -2170,14 +2170,28 @@ function renderAdminContent(){
 }
 
 function renderExtraPlacementsList(it){
-  return (it.extraPlacements||[]).map((p,i)=>{
-    const c = cats.find(x=>x.id===p.cat);
-    const label = (c?c.name.fr:'?') + (p.subcat?' › '+p.subcat:'');
-    return `<div style="display:flex;justify-content:space-between;align-items:center;background:var(--creme-fonce);border-radius:6px;padding:0.35rem 0.6rem;margin-bottom:0.3rem;font-size:0.74rem;">
-      <span>${label}</span>
-      <button onclick="removeExtraPlacement('${it.id}',${i})" style="background:none;border:none;color:#c0392b;font-size:0.85rem;cursor:pointer;">✕</button>
+  if (!(it.extraPlacements||[]).length) return '';
+  // 04/12/2026 : chaque emplacement (le principal et les liés) a ses cases « Sur place » / « À emporter »
+  const nomLieu = (catId, sc) => { const c = cats.find(x=>x.id===catId); return (c?c.name.fr:'?') + (sc?' › '+sc:''); };
+  const cases = (idx, sp, emp) => `<span style="display:flex;gap:0.6rem;flex-wrap:wrap;margin-top:0.2rem;">
+      <label style="display:flex;gap:0.25rem;align-items:center;cursor:pointer;"><input type="checkbox" ${sp?'checked':''} onchange="setLieuCanal('${it.id}',${idx},'sp',this.checked)"> 🍽️ Sur place${it.dispoSurPlace===false?' <i style="color:#c0392b;font-style:normal;">(plat non dispo sur place)</i>':''}</label>
+      <label style="display:flex;gap:0.25rem;align-items:center;cursor:pointer;"><input type="checkbox" ${emp?'checked':''} onchange="setLieuCanal('${it.id}',${idx},'emp',this.checked)"> 🥡 À emporter${it.dispoEmporter===false?' <i style="color:#c0392b;font-style:normal;">(plat non dispo à emporter)</i>':''}</label>
+    </span>`;
+  const ligne = (label, idx, sp, emp, suppr) => `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.4rem;background:var(--creme-fonce);border-radius:6px;padding:0.35rem 0.6rem;margin-bottom:0.3rem;font-size:0.74rem;">
+      <span style="flex:1;">${label}${cases(idx, sp, emp)}</span>
+      ${suppr ? `<button onclick="removeExtraPlacement('${it.id}',${idx})" style="background:none;border:none;color:#c0392b;font-size:0.85rem;cursor:pointer;">✕</button>` : ''}
     </div>`;
-  }).join('') || '';
+  return ligne('<b>' + nomLieu(it.cat, it.subcat) + '</b> <span style="color:#888;">(emplacement principal)</span>', -1, it.lieuSp !== false, it.lieuEmp !== false, false)
+    + it.extraPlacements.map((p,i) => ligne(nomLieu(p.cat, p.subcat), i, p.sp !== false, p.emp !== false, true)).join('');
+}
+// idx = -1 : emplacement principal ; sinon numéro de l'emplacement lié. k = 'sp' (sur place) ou 'emp' (à emporter).
+function setLieuCanal(itemId, idx, k, oui){
+  const it = items.find(i=>i.id===itemId);
+  if (!it) return;
+  if (idx < 0) { const kp = k === 'emp' ? 'lieuEmp' : 'lieuSp'; if (oui) delete it[kp]; else it[kp] = false; }
+  else { const p = (it.extraPlacements||[])[idx]; if (!p) return; if (oui) delete p[k]; else p[k] = false; }
+  renderMenu();
+  autoSaveItems().then(ok=>showToast(ok ? '✓ Emplacement enregistré' : '❌ Échec de l\'enregistrement'));
 }
 
 function removeExtraPlacement(itemId, idx){
@@ -2493,7 +2507,7 @@ function openItemEditModal(itemId){
     <label class="admin-label">🥡 Prix multiples à emporter <span style="font-size:0.65rem;color:#888;">(ex. 50cl / 1,5L — vide = prix unique)</span></label>
     <div id="priceVariantsBox_emp_${it.id}">${renderPriceVariantsEditor(it, 'emp')}</div>
     ${it.extraPlacements && it.extraPlacements.length ? `
-    <label class="admin-label">🔗 Aussi présent dans</label>
+    <label class="admin-label">🔗 Emplacements de ce plat <span style="font-size:0.65rem;color:#888;">(cochez la carte où il apparaît à chaque endroit)</span></label>
     <div id="extraPlacementsBox_${it.id}">${renderExtraPlacementsList(it)}</div>` : ''}
     <label class="admin-label">Photo</label>
     <div class="photo-upload-row">
@@ -2603,6 +2617,15 @@ function itemIsInPlacement(it, catId, subcat){
   if (it.cat === catId && (subcat ? it.subcat === subcat : !it.subcat)) return true;
   if (it.extraPlacements && it.extraPlacements.some(p => p.cat === catId && (subcat ? p.subcat === subcat : !p.subcat))) return true;
   return false;
+}
+// 04/12/2026 : disponibilité PAR EMPLACEMENT d'un plat lié : chaque emplacement peut être réservé à la carte
+// sur place ou à emporter (ex. un vin dans « Vins » sur place et dans « Boissons fraîches › Vins » à emporter).
+// Emplacement principal : it.lieuSp / it.lieuEmp ; emplacements liés : p.sp / p.emp ; absent = oui.
+// La disponibilité du plat lui-même (dispoSurPlace / dispoEmporter) reste prioritaire.
+function itemIsInPlacementCanal(it, catId, subcat, ch){
+  const k = ch === 'dispoEmporter' ? 'emp' : 'sp', kp = k === 'emp' ? 'lieuEmp' : 'lieuSp';
+  if (it.cat === catId && (subcat ? it.subcat === subcat : !it.subcat) && it[kp] !== false) return true;
+  return !!(it.extraPlacements && it.extraPlacements.some(p => p.cat === catId && (subcat ? p.subcat === subcat : !p.subcat) && p[k] !== false));
 }
 function itemBelongsToCat(it, catId){
   if (it.cat === catId) return true;
@@ -5567,11 +5590,11 @@ function printPlatsDeCat(c, src) {
   const ch = printSrc(src || printSourceAffichee()).champ;
   const ok = it => !it.archived && it[ch] !== false;
   const groupes = [];
-  const sansSous = items.filter(it => ok(it) && itemIsInPlacement(it, c.id, null));
+  const sansSous = items.filter(it => ok(it) && itemIsInPlacementCanal(it, c.id, null, ch));
   if (sansSous.length) groupes.push({sub:'', items:sansSous});
   ensureCatSubcats(c).forEach(sc => {
     if (!subcatVisible(c, sc, ch)) return;
-    const lst = items.filter(it => ok(it) && itemIsInPlacement(it, c.id, sc));
+    const lst = items.filter(it => ok(it) && itemIsInPlacementCanal(it, c.id, sc, ch));
     if (lst.length) groupes.push({sub:sc, items:lst});
   });
   if ((c.extras || []).includes('menu_enfant')) {
@@ -8630,10 +8653,10 @@ let currentGroupCat = null;
 // section « Un onglet par catégorie » — mêmes règles de visibilité que les onglets par sous-catégorie.
 function ongletCategorieBlocs(c){
   const ok = it => !it.archived && it.dispoEmporter!==false;
-  const blocs = [{sub:null, its: items.filter(it => ok(it) && itemIsInPlacement(it, c.id, null) && subcatVisible(c, it.subcat, 'dispoEmporter'))}];
+  const blocs = [{sub:null, its: items.filter(it => ok(it) && itemIsInPlacementCanal(it, c.id, null, 'dispoEmporter') && subcatVisible(c, it.subcat, 'dispoEmporter'))}];
   ensureCatSubcats(c).forEach(sc => {
     if (!subcatVisible(c, sc, 'dispoEmporter')) return;
-    blocs.push({sub:sc, its: items.filter(it => ok(it) && itemIsInPlacement(it, c.id, sc))});
+    blocs.push({sub:sc, its: items.filter(it => ok(it) && itemIsInPlacementCanal(it, c.id, sc, 'dispoEmporter'))});
   });
   return blocs.filter(b => b.its.length);
 }
@@ -8650,9 +8673,9 @@ function buildSectionTabs(groupCats){
     if (subcats.length === 0) {
       tabs.push({key:'cat:'+c.id, label:RGL.lire(c,'name',currentLang), catId:c.id, subcat:null});
     } else {
-      const hasUnassigned = items.some(it=>!it.archived && itemIsInPlacement(it, c.id, null) && it.dispoEmporter!==false);
+      const hasUnassigned = items.some(it=>!it.archived && itemIsInPlacementCanal(it, c.id, null, 'dispoEmporter') && it.dispoEmporter!==false);
       subcats.forEach(sc => {
-        const hasItems = items.some(it=>!it.archived && itemIsInPlacement(it, c.id, sc) && it.dispoEmporter!==false) && subcatVisible(c, sc, 'dispoEmporter');
+        const hasItems = items.some(it=>!it.archived && itemIsInPlacementCanal(it, c.id, sc, 'dispoEmporter') && it.dispoEmporter!==false) && subcatVisible(c, sc, 'dispoEmporter');
         if (hasItems) tabs.push({key:'sc:'+c.id+':::'+sc, label:RGL.lireSous(c,sc,currentLang), catId:c.id, subcat:sc});
       });
       if (hasUnassigned) {
@@ -8873,7 +8896,7 @@ function showSectionTab(tabKey) {
 
   // Render items : uniquement ceux de cette sous-catégorie précise (ou sans sous-catégorie pour l'onglet "catégorie"),
   // et uniquement ceux disponibles sur ce canal (à emporter) — au niveau article ET sous-catégorie.
-  const catItems = items.filter(it => !it.archived && itemIsInPlacement(it, tab.catId, tab.subcat) && it.dispoEmporter!==false && subcatVisible(c, it.subcat, 'dispoEmporter'));
+  const catItems = items.filter(it => !it.archived && itemIsInPlacementCanal(it, tab.catId, tab.subcat, 'dispoEmporter') && it.dispoEmporter!==false && subcatVisible(c, it.subcat, 'dispoEmporter'));
 
   const T_local = T[l] || T.fr;
   const upsell = upsells.find(u=>u.active && (u.cats ? u.cats.includes(tab.catId) : u.cat===tab.catId));
