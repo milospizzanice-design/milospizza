@@ -1967,8 +1967,11 @@ function itemDisplayNameHTML(it, l) {
   return `${translated}<span class="item-name-fr">${fr}</span>`;
 }
 
+// 04/12/2026 : sur la carte à emporter, la photo à emporter du plat (dans son emballage) si elle existe
+function photoClient(it) { return String((it.photoEmporter && it.photoEmporter.trim()) || it.photo || '').trim(); }
+
 function renderItem(it, l) {
-  const hasPhoto = it.photo && it.photo.trim();
+  const hasPhoto = !!photoClient(it);
   const priceHTML = variantesEmporter(it).length
     ? variantesEmporter(it).map(v=>`<div>${RGL.lire(v,'label',l)} ${v.price||''}</div>`).join('')
     : (it.priceEmporter || it.price);
@@ -2006,7 +2009,7 @@ function openModal(id) {
   if (!it) return;
   const l = currentLang;
   const img = document.getElementById('modalImg');
-  if (it.photo){img.src=cld(it.photo,800);img.className='modal-img';img.onerror=()=>img.className='modal-img hidden';}
+  if (photoClient(it)){img.src=cld(photoClient(it),800);img.className='modal-img';img.onerror=()=>img.className='modal-img hidden';}
   else{img.src='';img.className='modal-img hidden';}
   document.getElementById('modalName').innerHTML = itemDisplayNameHTML(it,l);
   document.getElementById('modalDesc').textContent = RGL.lire(it,'desc',l);
@@ -2448,6 +2451,8 @@ function persistSingleItemEdits(itemId){
   if(n && n.value.trim()) it.name.fr=n.value.trim();
   if(d) it.desc.fr=d.value;
   if(ph) it.photo=ph.value;
+  const phe=document.getElementById('phe_'+itemId); // 04/12/2026 : photo à emporter (vide = celle de sur place)
+  if(phe){ const v=phe.value.trim(); if(v) it.photoEmporter=v; else delete it.photoEmporter; }
   const als = ALLERGEN_LIST.map(a=>a.id).filter(aid=>{
     const cb=document.getElementById('al_'+itemId+'_'+aid);
     return cb && cb.checked;
@@ -2494,6 +2499,12 @@ function openItemEditModal(itemId){
       <button class="photo-upload-btn" onclick="triggerUpload('${it.id}')">📷</button>
       <input class="admin-input" id="ph_${it.id}" value="${it.photo||''}" placeholder="URL photo" style="flex:1">
       <img id="prev_${it.id}" src="${it.photo?cld(it.photo,100):''}" class="photo-preview ${it.photo?'visible':''}" onerror="this.className='photo-preview'">
+    </div>
+    <label class="admin-label">🥡 Photo à emporter <span style="font-size:0.65rem;color:#888;">(le plat dans son emballage — vide = même photo que sur place)</span></label>
+    <div class="photo-upload-row">
+      <button class="photo-upload-btn" onclick="triggerUpload('${it.id}::emp')">📷</button>
+      <input class="admin-input" id="phe_${it.id}" value="${it.photoEmporter||''}" placeholder="URL photo à emporter" style="flex:1">
+      <img id="preve_${it.id}" src="${it.photoEmporter?cld(it.photoEmporter,100):''}" class="photo-preview ${it.photoEmporter?'visible':''}" onerror="this.className='photo-preview'">
     </div>
     <label class="admin-label">Disponibilité</label>
     <div style="display:flex;gap:1rem;margin-bottom:0.6rem;">
@@ -4239,6 +4250,8 @@ function collectItemEdits(){
     if(p){ prixEmporterDepuisSaisie(it, p.value); }
     if(d)it.desc.fr=d.value;
     if(ph)it.photo=ph.value;
+    const phe=document.getElementById('phe_'+it.id);
+    if(phe){ const v=phe.value.trim(); if(v) it.photoEmporter=v; else delete it.photoEmporter; }
     // Collect allergens
     const als = ALLERGEN_LIST.map(a=>a.id).filter(aid=>{
       const cb=document.getElementById('al_'+it.id+'_'+aid);
@@ -4312,6 +4325,19 @@ async function handleFileUpload(e){
       const prv=document.getElementById('popup_prev');
       if(inp){inp.value=url;previewPopup();}
       if(prv){prv.src=cld(url,150);prv.className='photo-preview visible';}
+    } else if(String(id).endsWith('::emp')){
+      // 04/12/2026 : photo à emporter du plat (affichée sur la carte à emporter à la place de celle de sur place)
+      const iid=String(id).slice(0,-5);
+      const inp=document.getElementById('phe_'+iid), prv=document.getElementById('preve_'+iid);
+      if(inp) inp.value=url;
+      if(prv){prv.src=cld(url,100);prv.className='photo-preview visible';}
+      const it=items.find(i=>i.id===iid);
+      if(it){
+        it.photoEmporter=url;
+        saveKeyToGithub(isDraftMode ? DRAFT_FILE : DATA_FILE, {cats, items, upsells}).then(result=>{
+          showToast(result && result.content && result.content.sha ? '📷 Photo à emporter sauvegardée !' : '❌ Échec de la sauvegarde - réessayez');
+        }).catch(()=>showToast('❌ Échec de la sauvegarde - réessayez'));
+      }
     } else {
       const input=document.getElementById('ph_'+id);
       const prev=document.getElementById('prev_'+id);
@@ -6590,8 +6616,9 @@ function printDonneesFlyer(cfg, sections) {
   // Photo propre au flyer (cfg.photosFlyer) sinon celle du site ; cat = catégorie, pour la placer sous elle
   const phFlyer = cfg.photosFlyer || {};
   const lienPhoto = p => { try { return new URL(p, location.href).href; } catch(e) { return p; } };
-  const photoDe = it => ({nom: printNettoie((it.name && it.name.fr) || ''), cat: it.cat, photo: phFlyer[it.id] ? lienPhoto(phFlyer[it.id]) : cld(it.photo, 900)});
-  const avecSaPhoto = it => it && !it.archived && (phFlyer[it.id] || it.photo);
+  const phBase = it => (cfg.source === 'emporter' && it.photoEmporter) || it.photo; // 04/12/2026 : photo à emporter
+  const photoDe = it => ({nom: printNettoie((it.name && it.name.fr) || ''), cat: it.cat, photo: phFlyer[it.id] ? lienPhoto(phFlyer[it.id]) : cld(phBase(it), 900)});
+  const avecSaPhoto = it => it && !it.archived && (phFlyer[it.id] || phBase(it));
   // Bulle promo (01/12/2026) : ses plats ne sont pas répétés dans les photos des volets
   let bulle = null;
   const bu = cfg.bulle || {};
