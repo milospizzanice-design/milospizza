@@ -1238,6 +1238,7 @@ function sectionsPourSauvegarde(){
       // 23/11/2026 : photo propre à la carte à emporter (vide = même photo que sur place)
       photoEmporter: g.photoEmporter || '',
       supplements: Array.isArray(g.supplements) ? g.supplements : [],
+      ongletsParCategorie: !!g.ongletsParCategorie, // 04/12/2026 : un onglet par catégorie (pas par sous-catégorie)
       aboutBlocks: Array.isArray(g.aboutBlocks) ? g.aboutBlocks : undefined,
       // Traductions des textes de la section (02/11/2026)
       trad: g.trad, tradEmp: g.tradEmp, tradManuel: g.tradManuel
@@ -9368,7 +9369,24 @@ const HOME_GROUPS = {
 let currentGroup = null;
 let currentGroupCat = null;
 
+// 04/12/2026 : plats d'une catégorie, rangés par sous-catégorie (sans sous-catégorie d'abord), pour l'option de
+// section « Un onglet par catégorie » — mêmes règles de visibilité que les onglets par sous-catégorie.
+function ongletCategorieBlocs(c){
+  const ok = it => !it.archived && it.dispoSurPlace!==false;
+  const blocs = [{sub:null, its: items.filter(it => ok(it) && itemIsInPlacement(it, c.id, null) && subcatVisible(c, it.subcat, 'dispoSurPlace'))}];
+  ensureCatSubcats(c).forEach(sc => {
+    if (!subcatVisible(c, sc, 'dispoSurPlace')) return;
+    blocs.push({sub:sc, its: items.filter(it => ok(it) && itemIsInPlacement(it, c.id, sc))});
+  });
+  return blocs.filter(b => b.its.length);
+}
 function buildSectionTabs(groupCats){
+  // Option de la section (admin › Sections) : un seul onglet par catégorie au lieu d'un par sous-catégorie
+  const gk = groupCats.length ? (groupCats[0].homeGroup || 'food') : '';
+  if (gk && HOME_GROUPS[gk] && HOME_GROUPS[gk].ongletsParCategorie) {
+    return groupCats.filter(c => ongletCategorieBlocs(c).length)
+      .map(c => ({key:'cat:'+c.id, label:RGL.lire(c,'name',currentLang), catId:c.id, subcat:null, toutes:true}));
+  }
   const tabs = [];
   groupCats.forEach(c => {
     const subcats = ensureCatSubcats(c);
@@ -9599,7 +9617,11 @@ function showSectionTab(tabKey) {
   const premierOngletCat = tabs.find(t => t.catId === tab.catId);
   if (premierOngletCat && premierOngletCat.key === tab.key) html += popupFichesHTML(tab.catId);
 
-  catItems.forEach(it => html += renderItem(it, l));
+  if (tab.toutes) ongletCategorieBlocs(c).forEach(b => {
+    if (b.sub) html += `<div class="sub-cat" style="cursor:default;">${RGL.lireSous(c,b.sub,l)}</div>`;
+    b.its.forEach(it => html += renderItem(it, l));
+  });
+  else catItems.forEach(it => html += renderItem(it, l));
 
   if (c.extras) c.extras.forEach(e => {
     if (e==='menu_enfant') html += `<div class="menu-enfant"><div class="e-title">${T_local.childMenu}</div><p>${T_local.childDesc}</p><div class="e-price">${c.menuEnfantPrix||'15€'}</div></div>`;
@@ -9841,6 +9863,7 @@ function renderAdminSections(){
       html += "<label class='admin-label' style='margin-top:0.5rem;'>Paragraphe \"Notre Histoire\"</label>";
       html += "<textarea class='admin-input' id='sec_about_text_"+key+"' rows='4' style='resize:vertical;min-height:80px;'>"+(group.aboutText||'')+"</textarea>";
     } else {
+      html += "<label class='admin-label' style='display:flex;gap:0.4rem;align-items:center;margin-top:0.7rem;cursor:pointer;'><input type='checkbox' id='sec_onglets_cat_"+key+"' "+(group.ongletsParCategorie?'checked':'')+"> Un onglet par catégorie <span style='color:#aaa;font-size:0.65rem;'>(ex. « Vins » au lieu de « Vins blancs », « Vins rosés »… : les sous-catégories deviennent des titres dans la page)</span></label>";
       html += "<div class='cat-section-label' style='margin-top:0.8rem;'>Encart personnalisé (affiché en haut de la section)</div>";
       html += "<label class='admin-label'>Texte <span style='color:#aaa;font-size:0.65rem;'>(laisser vide pour masquer)</span></label>";
       html += "<textarea class='admin-input' id='sec_insert_text_"+key+"' rows='2' style='resize:vertical;'>"+(group.insertText||'')+"</textarea>";
@@ -9965,6 +9988,8 @@ async function saveSections(){
       if(insertLabelInp) group.insertLinkLabel = insertLabelInp.value;
       var insertCatInp = document.getElementById('sec_insert_cat_'+key);
       if(insertCatInp) group.insertLinkCatId = insertCatInp.value;
+      var ongletsCatInp = document.getElementById('sec_onglets_cat_'+key);
+      if(ongletsCatInp) group.ongletsParCategorie = ongletsCatInp.checked;
     }
     var aboutInp = document.getElementById('sec_about_text_'+key);
     if(aboutInp) group.aboutText = aboutInp.value;
