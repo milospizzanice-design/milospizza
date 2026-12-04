@@ -10622,14 +10622,34 @@ function renderMrctSearchResults(){
     matches=scored.slice(0,10).map(function(x){return x.i;});
     if(matches.length)fuzzyNote='<div style="font-size:10px;color:var(--txm);padding:4px;">Aucune correspondance exacte — suggestions proches :</div>';
   }
-  if(!matches.length){resultsEl.innerHTML='<div style="font-size:11px;color:var(--txm);padding:6px;">Aucun résultat.</div>';return;}
+  // 04/12/2026 : ingrédients du catalogue qui correspondent mais ne sont pas proposés pour ce type de plat
+  // (onglet non coché dans « Ingrédients proposés », forme brute, ou désactivé). Avant, ils n'apparaissaient
+  // nulle part et on ne comprenait pas pourquoi (ex. Burrata introuvable dans la fiche « Supplément Burrata »).
+  // On les montre à part, avec la raison ; ceux qui sont actifs peuvent être ajoutés quand même.
+  var dejaVus={};matches.forEach(function(i){dejaVus[i.code]=true;});
+  var autres=rctIngredients.filter(function(i){return !dejaVus[i.code]&&normText(i.nom).indexOf(qn)>=0;}).slice(0,15);
+  var raison=function(i){
+    if(i.actif===false)return 'désactivé dans le catalogue des ingrédients';
+    if((i.nature||'fini')!=='fini')return 'forme brute (non cuite) — d\'habitude on met sa forme finie';
+    var o=ongletDeCategorie(i.categorie||'Autres');
+    return 'onglet « '+(o||'sans onglet')+' » non proposé pour ce type de plat';
+  };
+  var htmlAutres=autres.length?'<div style="font-size:10px;color:#92400E;padding:6px 4px 2px;border-top:1px solid var(--bd);margin-top:4px;">Aussi dans le catalogue, mais pas proposés ici :</div>'+autres.map(function(i){
+    var actif=i.actif!==false,checked=currentCodes[i.code]?' checked':'';
+    return '<label style="display:flex;align-items:center;gap:8px;padding:5px 4px;font-size:12px;cursor:'+(actif?'pointer':'default')+';'+(actif?'':'opacity:.6;')+'">'
+      +(actif?'<input type="checkbox" class="mrct-search-check" value="'+i.code+'" onchange="toggleIngredientInRecette(this)"'+checked+'>':'<span style="width:13px;"></span>')+' '+esc(i.nom)
+      +' <span style="color:var(--txm);font-size:10px;">('+esc(i.categorie||'Autres')+' — '+esc(raison(i))+')</span>'
+      +'</label>';
+  }).join(''):'';
+  if(!matches.length&&!autres.length){resultsEl.innerHTML='<div style="font-size:11px;color:var(--txm);padding:6px;">Aucun résultat.</div>';return;}
+  if(!matches.length){resultsEl.innerHTML=htmlAutres;return;}
   resultsEl.innerHTML=fuzzyNote+matches.map(function(i){
     var checked=currentCodes[i.code]?' checked':'';
     return '<label style="display:flex;align-items:center;gap:8px;padding:5px 4px;font-size:12px;cursor:pointer;">'
       +'<input type="checkbox" class="mrct-search-check" value="'+i.code+'" onchange="toggleIngredientInRecette(this)"'+checked+'> '+esc(i.nom)
       +' <span style="color:var(--txm);font-size:10px;">('+esc(i.categorie||'Autres')+')</span>'
       +'</label>';
-  }).join('');
+  }).join('')+htmlAutres;
 }
 function toggleIngredientInRecette(checkbox){
   var code=checkbox.value;
