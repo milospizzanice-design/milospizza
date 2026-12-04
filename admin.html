@@ -656,7 +656,8 @@ var SKEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6I
 <div class="mb" id="mlierfiche">
   <div class="md" style="max-width:420px;">
     <div class="mdt" id="mlierfiche-titre">🔗 Relier à une fiche recette</div>
-    <div style="font-size:11px;color:var(--txm);margin-bottom:8px;">Choisis la fiche recette de ce plat : son coût servira à calculer le coefficient dans Menu, et la recette s'ouvrira d'un clic.</div>
+    <div style="font-size:11px;color:var(--txm);margin-bottom:8px;">Choisis la fiche recette de ce plat : son coût servira à calculer le coefficient dans Menu, et la recette s'ouvrira d'un clic. Si ce plat a sa propre recette (ex. le même nom dans une autre catégorie), crée-lui une fiche.</div>
+    <button type="button" class="btn bp" style="width:100%;margin-bottom:10px;" onclick="rgCreerFiche()">➕ Créer une nouvelle fiche pour ce plat</button>
     <input type="text" class="fi" id="mlierfiche-search" placeholder="🔍 Rechercher une fiche…" oninput="rgRenderLierFiche()" style="width:100%;margin-bottom:8px;">
     <div id="mlierfiche-liste" style="max-height:300px;overflow-y:auto;"></div>
     <div class="ma" style="margin-top:14px;"><button class="btn bs" onclick="closeM('mlierfiche')">Annuler</button></div>
@@ -10753,6 +10754,30 @@ function rgRenderLierFiche(){
       +'<span>'+esc(x.p.nom)+'</span><span style="font-size:10px;color:var(--txm);white-space:nowrap;">'+(nb?nb+' ingr.'+(c.total!=null?' · '+c.total.toFixed(2)+' €':''):'sans recette')+'</span></button>';
   }).join(''):'<div style="font-size:12px;color:var(--txm);text-align:center;padding:10px;">Aucune fiche trouvée — tape une partie du nom.</div>';
 }
+// 04/12/2026 : nouvelle fiche pour un plat de la carte qui n'en a pas, reliée à ce plat par son identifiant.
+// Avant, l'écran Menu ne proposait que de relier une fiche existante : un plat dupliqué (même nom dans une autre
+// catégorie, ex. Deliciosa en pizza et en panuozzo) ne pouvait pas avoir sa propre recette.
+async function rgCreerFiche(){
+  if(!rgLierPlat)return;
+  var plat=rgLierPlat;
+  var items=(rctMenuData&&rctMenuData.json&&rctMenuData.json.items)||[];
+  var cats=(rctMenuData&&rctMenuData.json&&rctMenuData.json.cats)||[];
+  var it=items.find(function(x){return x.id===plat.id;});
+  var c=it&&cats.find(function(x){return x.id===it.cat;});
+  var catNom=c?String((c.name&&(c.name.fr||c.name))||'').trim():'';
+  var nom=String((it&&it.name&&(it.name.fr||it.name))||plat.nom||'').trim();
+  if(!nom){alert('Nom du plat introuvable.');return;}
+  // Une fiche porte déjà ce nom (plat dupliqué) : la catégorie est ajoutée au nom pour les distinguer
+  if(catNom&&rctProduitsVendus.some(function(p){return normText(p.nom)===normText(nom);}))nom=nom+' ('+catNom+')';
+  var code='pv_'+Date.now().toString(36);
+  var ligne={restaurant_id:RCT_GLOBAL,code:code,nom:nom,categorie:catNom||null,sous_categorie:(it&&it.subcat)||null,actif:true};
+  try{sbCheck(await db.from('produits_vendus').insert(ligne));}
+  catch(e){console.error('rgCreerFiche',e);alert('Erreur lors de la création de la fiche : '+e.message);return;}
+  rctProduitsVendus.push(ligne);
+  closeM('mlierfiche');
+  await lierProduitCarte(code,plat.id); // relie la fiche au plat, puis prévient l'écran Menu
+  openRecetteModal(code,{prix:(it&&it.price)||'',tva:(it&&it.tva!=null)?it.tva:10});
+}
 async function rgChoisirFiche(code){
   if(!rgLierPlat)return;
   var plat=rgLierPlat;
@@ -10881,9 +10906,14 @@ async function saveNewProduitVendu(){
   var nom=(document.getElementById('npv-nom').value||'').trim();
   var cat=(document.getElementById('npv-cat').value||'').trim();
   if(!nom){alert('Indique un nom.');return;}
-  var code=slugify(nom);
+  // 04/12/2026 : code toujours nouveau. Avant, le code venait du nom seul et l'enregistrement écrasait la fiche
+  // existante du même nom (ex. « Deliciosa » panuozzo écrasait la fiche de la pizza Deliciosa) au lieu d'en créer une.
+  if(rctProduitsVendus.some(function(p){return normText(p.nom)===normText(nom);})
+     &&!confirm('Une fiche « '+nom+' » existe déjà.\nCréer quand même une deuxième fiche avec ce nom ?\n(Conseil : précise le nom, ex. « '+nom+' panuozzo ».)'))return;
+  var base=slugify(nom)||'produit',code=base,n=2;
+  while(rctProduitsVendus.some(function(p){return p.code===code;}))code=base+'-'+(n++);
   try{
-    sbCheck(await db.from('produits_vendus').upsert([{restaurant_id:RCT_GLOBAL,code:code,nom:nom,categorie:cat||null,actif:true}],{onConflict:'restaurant_id,code'}));
+    sbCheck(await db.from('produits_vendus').insert([{restaurant_id:RCT_GLOBAL,code:code,nom:nom,categorie:cat||null,actif:true}]));
     closeM('mnpv');
     await loadRecettesModule();
   }catch(e){console.error('saveNewProduitVendu',e);alert('Erreur lors de la création : '+e.message);}
