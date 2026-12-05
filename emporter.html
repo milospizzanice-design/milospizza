@@ -1720,26 +1720,213 @@ function encoderPourGithub(data){
   bytes.forEach(b => binary += String.fromCharCode(b));
   return {jsonStr, b64: btoa(binary)};
 }
+// ── Enregistrements fiables (05/12/2026) ────────────────────────────────────────────────────────────
+// Le 04/12, une demi-heure de modifications de descriptions est restée dans le téléphone : chaque envoi
+// échouait (« Échec de l'enregistrement », affiché 2,5 s puis disparu) et rien ne réessayait.
+// Désormais :
+//  1. Les enregistrements d'un même fichier passent l'un après l'autre (file d'attente). Avant, deux envois
+//     partis presque en même temps (fermeture d'un plat + traduction automatique, ou deux plats fermés vite)
+//     se gênaient : le second était refusé par GitHub (conflit de version) et pouvait échouer.
+//  2. Un échec n'est plus silencieux : bandeau rouge permanent avec la raison exacte, nouvel essai
+//     automatique toutes les 20 s et au retour du réseau, et copie de secours dans le téléphone.
+//     Si la page est fermée ou rechargée avant, l'admin propose de récupérer ces modifications.
+//  3. « ✓ Enregistré à HH:MM » reste affiché dans l'admin.
+//  4. La page vérifie qu'elle est la dernière version du site (à l'ouverture et au retour sur l'onglet),
+//     et se recharge seule si l'onglet est resté longtemps en arrière-plan.
+const rgFileEnreg = {};          // {fichier: promesse du dernier enregistrement en file}
+const rgEnreg = {echecs: {}, enCours: 0, derniereOk: 0, minuterie: null};
+const RG_SECOURS_PREFIXE = 'rg_non_enregistre_';
+function rgHeure(t){ const d = new Date(t); return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); }
+function rgAdminOuvert(){ const o = document.getElementById('adminOverlay'); return !!(o && o.classList.contains('open')); }
+function rgSecoursCle(f){ return RG_SECOURS_PREFIXE + f; }
+function rgEcrireSecours(f){
+  try { localStorage.setItem(rgSecoursCle(f), JSON.stringify({t: Date.now(), base: menuBases[f] || null, local: {cats, items, upsells}})); } catch(e) {}
+}
+function rgOublierSecours(f){ try { localStorage.removeItem(rgSecoursCle(f)); } catch(e) {} }
+function rgMajIndicateur(){
+  let b = document.getElementById('rgEnregBandeau');
+  if (!b) {
+    b = document.createElement('div');
+    b.id = 'rgEnregBandeau';
+    b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:max(6px,env(safe-area-inset-top));z-index:100000;width:min(94vw,520px);box-sizing:border-box;padding:0.5rem 0.8rem;border-radius:10px;font:600 0.78rem/1.3 Montserrat,system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.25);display:none;align-items:center;gap:0.6rem;';
+    document.body.appendChild(b);
+  }
+  let p = document.getElementById('rgEnregPastille');
+  if (!p) {
+    p = document.createElement('div');
+    p.id = 'rgEnregPastille';
+    p.style.cssText = 'position:fixed;left:8px;bottom:max(8px,env(safe-area-inset-bottom));z-index:99999;padding:0.25rem 0.55rem;border-radius:20px;background:rgba(46,94,62,.92);color:#fff;font:600 0.68rem/1.2 Montserrat,system-ui,sans-serif;pointer-events:none;display:none;';
+    document.body.appendChild(p);
+  }
+  const echecs = Object.keys(rgEnreg.echecs);
+  if (echecs.length) {
+    const e = rgEnreg.echecs[echecs[0]];
+    b.style.background = '#B42318'; b.style.color = '#fff'; b.style.display = 'flex';
+    b.innerHTML = '<span>⚠️ Modifications NON enregistrées depuis ' + rgHeure(e.depuis) + ' — ' + tradEscSur(e.erreur || 'raison inconnue') +
+      '. Nouvel essai automatique, ne fermez pas la page.</span>' +
+      '<button type="button" onclick="rgReessayerTout(true)" style="flex-shrink:0;background:#fff;color:#B42318;border:none;border-radius:6px;padding:0.3rem 0.6rem;font-weight:700;cursor:pointer">Réessayer</button>';
+  } else if (b.dataset.version !== '1') {
+    b.style.display = 'none';
+  }
+  if (rgAdminOuvert() && rgEnreg.derniereOk && !echecs.length) {
+    p.textContent = (rgEnreg.enCours ? '⏳ Enregistrement… · ' : '✓ ') + 'Enregistré à ' + rgHeure(rgEnreg.derniereOk);
+    p.style.display = 'block';
+  } else if (rgAdminOuvert() && rgEnreg.enCours) {
+    p.textContent = '⏳ Enregistrement…'; p.style.display = 'block';
+  } else {
+    p.style.display = 'none';
+  }
+}
+function tradEscSur(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])); }
+setInterval(() => { try { rgMajIndicateur(); } catch(e) {} }, 5000);
 async function saveKeyToGithub(filename, data) {
+  // Fichier de carte passé directement depuis les variables de la page : au moment de l'envoi (qui peut
+  // attendre la fin d'un envoi précédent), on reprend la carte À JOUR de la page.
+  const depuisLaPage = !!(data && Array.isArray(data.items) && data.items === items);
+  rgEnreg.enCours++;
+  try { rgMajIndicateur(); } catch(e) {}
+  const prec = rgFileEnreg[filename] || Promise.resolve();
+  const p = prec.catch(() => {}).then(() => saveKeyToGithubBrut(filename, depuisLaPage ? {cats, items, upsells} : data, depuisLaPage));
+  rgFileEnreg[filename] = p;
+  let r = null;
+  try { r = await p; } catch(e) { r = null; }
+  rgEnreg.enCours--;
+  const ok = !!(r && r.content && r.content.sha);
+  if (ok) {
+    rgEnreg.derniereOk = Date.now();
+    // Une carte complète vient d'être écrite : tout ce qui était en attente pour ce fichier est enregistré
+    if (depuisLaPage || !(rgEnreg.echecs[filename] && rgEnreg.echecs[filename].depuisLaPage)) {
+      delete rgEnreg.echecs[filename];
+      if (depuisLaPage) rgOublierSecours(filename);
+    }
+  } else {
+    const prev = rgEnreg.echecs[filename];
+    rgEnreg.echecs[filename] = {
+      depuis: prev ? prev.depuis : Date.now(),
+      depuisLaPage: depuisLaPage || !!(prev && prev.depuisLaPage),
+      data: depuisLaPage ? null : data,
+      erreur: rgEnreg.derniereErreur || 'pas de réponse du serveur'
+    };
+    if (depuisLaPage) rgEcrireSecours(filename);
+    console.error('Enregistrement non effectué', filename, rgEnreg.derniereErreur);
+    rgPlanifierReessai();
+  }
+  try { rgMajIndicateur(); } catch(e) {}
+  return r;
+}
+function rgPlanifierReessai(){
+  if (rgEnreg.minuterie) return;
+  rgEnreg.minuterie = setTimeout(() => { rgEnreg.minuterie = null; rgReessayerTout(false); }, 20000);
+}
+async function rgReessayerTout(manuel){
+  const fichiers = Object.keys(rgEnreg.echecs);
+  if (!fichiers.length) return;
+  if (manuel) showToast('⏳ Nouvel essai d\'enregistrement…');
+  for (const f of fichiers) {
+    const e = rgEnreg.echecs[f];
+    if (!e) continue;
+    if (e.depuisLaPage) await saveKeyToGithub(f, {cats, items, upsells});
+    if (rgEnreg.echecs[f] && e.data) await saveKeyToGithub(f, e.data);
+  }
+  if (manuel) showToast(Object.keys(rgEnreg.echecs).length ? '❌ Toujours pas enregistré : ' + (rgEnreg.derniereErreur || '') : '✓ Tout est enregistré');
+}
+window.addEventListener('online', () => { try { rgReessayerTout(false); } catch(e) {} });
+window.addEventListener('beforeunload', ev => {
+  if (Object.keys(rgEnreg.echecs).length || rgEnreg.enCours) { ev.preventDefault(); ev.returnValue = ''; }
+});
+// À l'ouverture de l'admin : des modifications de la carte restées dans le téléphone (page fermée ou rechargée
+// avant qu'elles soient enregistrées) ? On propose de les reprendre, fusionnées avec la carte actuelle.
+let rgSecoursVerifie = false;
+async function rgReprendreNonEnregistre(){
+  if (rgSecoursVerifie) return;
+  rgSecoursVerifie = true;
+  const f = isDraftMode ? DRAFT_FILE : DATA_FILE;
+  let sv = null;
+  try { sv = JSON.parse(localStorage.getItem(rgSecoursCle(f)) || 'null'); } catch(e) {}
+  if (!sv || !sv.local || !Array.isArray(sv.local.items)) return;
+  const actuelle = menuBases[f] || {cats, items, upsells};
+  const base = sv.base || actuelle;
+  const fusion = fusionnerCarte(copieProfonde(base), copieProfonde(sv.local), copieProfonde(actuelle));
+  const parId = l => { const m = {}; (l || []).forEach(x => { if (x && x.id != null) m[x.id] = x; }); return m; };
+  const avant = parId(actuelle.items), apres = parId(fusion.items);
+  const changes = Object.keys(apres).filter(id => !memeValeur(avant[id], apres[id])).map(id => (apres[id].name && apres[id].name.fr) || id);
+  if (!changes.length && memeValeur(actuelle.cats, fusion.cats)) { rgOublierSecours(f); return; }
+  const liste = changes.slice(0, 12).join(', ') + (changes.length > 12 ? '… (+' + (changes.length - 12) + ')' : '');
+  const msg = 'Des modifications de la carte faites le ' + new Date(sv.t).toLocaleString('fr-FR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) +
+    ' n\'ont pas été enregistrées' + (liste ? ' : ' + liste : '') + '.\n\nLes récupérer maintenant ?\n(OK = récupérer et enregistrer, Annuler = les abandonner définitivement)';
+  if (!confirm(msg)) { rgOublierSecours(f); return; }
+  if (fusion.cats) cats = fusion.cats;
+  items = fusion.items;
+  if (fusion.upsells) upsells = fusion.upsells;
+  try { renderMenu(); } catch(e) {}
+  try { if (document.getElementById('adminItemsList')) renderAdminItems(getFilteredAdminItems()); } catch(e) {}
+  const r = await saveKeyToGithub(f, {cats, items, upsells});
+  showToast(r && r.content && r.content.sha ? '✓ Modifications récupérées et enregistrées' : '❌ Récupérées mais pas encore enregistrées — nouvel essai automatique');
+}
+// Toujours la dernière version du site : GitHub Pages laisse le navigateur garder la page 10 min, et Safari
+// rouvre un onglet de la veille tel quel. On compare la date de la page affichée à celle du serveur.
+let rgCacheLe = Date.now();
+function rgPeutRecharger(){
+  if (Object.keys(rgEnreg.echecs).length || rgEnreg.enCours) return false;
+  const a = document.activeElement;
+  if (a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|file|range)$/i.test(a.type || '')))) return false;
+  if (document.querySelector('.modal-overlay.open')) return false;
+  try { if (Date.now() - (+sessionStorage.getItem('rg_recharge_le') || 0) < 120000) return false; } catch(e) {}
+  return true;
+}
+function rgRecharger(){
+  try { sessionStorage.setItem('rg_recharge_le', String(Date.now())); } catch(e) {}
+  const u = new URL(location.href);
+  u.searchParams.set('v', Date.now().toString(36));
+  location.replace(u.toString());
+}
+async function rgVerifierVersionPage(){
+  let serveur = 0;
+  try {
+    const r = await fetch(location.pathname + '?v=' + Date.now(), {method: 'HEAD', cache: 'no-store'});
+    const lm = r.headers.get('last-modified');
+    if (lm) serveur = Date.parse(lm);
+  } catch(e) { return; }
+  const ici = Date.parse(document.lastModified);
+  if (!serveur || isNaN(ici) || serveur <= ici + 1000) return;
+  if (rgPeutRecharger()) { rgRecharger(); return; }
+  const b = document.getElementById('rgEnregBandeau') || (rgMajIndicateur(), document.getElementById('rgEnregBandeau'));
+  if (b && !Object.keys(rgEnreg.echecs).length) {
+    b.dataset.version = '1';
+    b.style.background = '#1F3A5F'; b.style.color = '#fff'; b.style.display = 'flex';
+    b.innerHTML = '<span>🔄 Une nouvelle version du site est disponible.</span><button type="button" onclick="rgRecharger()" style="flex-shrink:0;background:#fff;color:#1F3A5F;border:none;border-radius:6px;padding:0.3rem 0.6rem;font-weight:700;cursor:pointer">Recharger</button>';
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { rgCacheLe = Date.now(); return; }
+  // Onglet resté plus de 30 min en arrière-plan (ex. ouvert la veille) : on repart d'une page et d'une carte à jour
+  if (Date.now() - rgCacheLe > 30 * 60000 && rgPeutRecharger()) { rgRecharger(); return; }
+  rgVerifierVersionPage();
+  if (Object.keys(rgEnreg.echecs).length) rgReessayerTout(false);
+});
+setTimeout(() => { try { rgVerifierVersionPage(); } catch(e) {} }, 4000);
+(function rgNettoyerUrl(){ try { const u = new URL(location.href); if (u.searchParams.has('v')) { u.searchParams.delete('v'); history.replaceState(history.state, document.title, u.pathname + (u.search || '') + u.hash); } } catch(e) {} })();
+
+async function saveKeyToGithubBrut(filename, data, depuisLaPage) {
   let enc;
   try { enc = encoderPourGithub(data); }
   catch(e) {
     console.error('saveKeyToGithub encode error', filename, e);
+    rgEnreg.derniereErreur = 'données illisibles (' + (e.message || e) + ')';
     return null;
   }
-  // Fichier de carte passé directement depuis les variables de la page (cats/items/upsells) : après une
-  // fusion, ces variables sont mises à jour avec le résultat.
-  const depuisLaPage = !!(data && data.items === items);
   let fusionFaite = false;
   let last = null;
-  for (let essai = 0; essai < 4; essai++) {
+  for (let essai = 0; essai < 5; essai++) {
     if (essai > 0) await new Promise(r => setTimeout(r, 1500 * essai));
+    let distantSha = null;
     try {
       // Get current SHA via proxy
       const res = await fetch(`${PROXY_URL}?file=${encodeURIComponent(filename)}`);
       if (res.ok) {
         const d = await res.json();
         const perimes = githubShasPerimes[filename] || {};
+        distantSha = d.sha || null;
         if (d.sha && !perimes[d.sha]) {
           githubShas[filename] = d.sha;
           // Carte modifiée ailleurs depuis notre base → fusion par identifiant (voir fusionnerCarte)
@@ -1752,10 +1939,20 @@ async function saveKeyToGithub(filename, data) {
               enc = encoderPourGithub(data);
               fusionFaite = true;
             }
+            // 05/12/2026 : rien à écrire (le serveur a déjà exactement ce contenu) → pas d'envoi inutile
+            if (distant && memeValeur(distant, data)) {
+              menuBases[filename] = distant;
+              return {content: {sha: d.sha}, inchange: true};
+            }
           }
         }
+        // 05/12/2026 : un sha « périmé » peut redevenir le bon (même contenu qu'avant = même sha chez GitHub).
+        // Si on n'en connaît aucun autre, on l'essaie plutôt que d'envoyer sans sha (refus garanti).
+        if (d.sha && !githubShas[filename]) githubShas[filename] = d.sha;
+      } else {
+        rgEnreg.derniereErreur = 'lecture refusée par le serveur (' + res.status + ')';
       }
-    } catch(e){}
+    } catch(e){ rgEnreg.derniereErreur = 'pas de connexion internet'; }
     try {
       const shaEnvoye = githubShas[filename];
       const body = {
@@ -1768,10 +1965,11 @@ async function saveKeyToGithub(filename, data) {
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(body)
       });
-      const d2 = await res2.json();
+      let d2 = {};
+      try { d2 = await res2.json(); } catch(e) { d2 = {}; }
       last = d2;
       if (d2.content && d2.content.sha) {
-        if (shaEnvoye) (githubShasPerimes[filename] = githubShasPerimes[filename] || {})[shaEnvoye] = true;
+        if (shaEnvoye && shaEnvoye !== d2.content.sha) (githubShasPerimes[filename] = githubShasPerimes[filename] || {})[shaEnvoye] = true;
         githubShas[filename] = d2.content.sha;
         if (estFichierCarte(filename) && data && Array.isArray(data.items)) menuBases[filename] = JSON.parse(enc.jsonStr);
         if (fusionFaite && depuisLaPage) {
@@ -1782,13 +1980,21 @@ async function saveKeyToGithub(filename, data) {
         }
         return d2;
       }
-      if (res2.status !== 409) return d2; // seul un conflit de version justifie un nouvel essai
-      // Conflit : le sha connu n'est plus le bon, on l'oublie et on relit
-      if (shaEnvoye) (githubShasPerimes[filename] = githubShasPerimes[filename] || {})[shaEnvoye] = true;
-      delete githubShas[filename];
+      const msgGh = String((d2 && d2.message) || '').slice(0, 120);
+      rgEnreg.derniereErreur = 'refus du serveur ' + res2.status + (msgGh ? ' : ' + msgGh : '');
+      // Conflit de version (409), ou envoi sans sha / sha refusé (422) : on oublie le sha connu, on relit et on réessaie.
+      // Serveur indisponible ou limite de débit (5xx, 429, 403) : on réessaie après une pause.
+      const conflit = res2.status === 409 || (res2.status === 422 && /sha/i.test(msgGh));
+      const passager = res2.status >= 500 || res2.status === 429 || res2.status === 403;
+      if (!conflit && !passager) return d2;
+      if (conflit) {
+        if (shaEnvoye && shaEnvoye !== distantSha) (githubShasPerimes[filename] = githubShasPerimes[filename] || {})[shaEnvoye] = true;
+        delete githubShas[filename];
+      }
     } catch(e) {
       console.error('saveKeyToGithub error', filename, e);
-      return null;
+      rgEnreg.derniereErreur = 'pas de connexion internet';
+      last = null;
     }
   }
   return last;
@@ -2086,6 +2292,8 @@ function openAdmin(){
   updateQuickAddBtn();
   renderPlatsCategoryNav();
   setTimeout(() => { try { printReprendreSecours(); } catch(e) {} }, 300);
+  setTimeout(() => { try { rgReprendreNonEnregistre(); } catch(e) {} }, 800);
+  try { rgMajIndicateur(); } catch(e) {}
 }
 function closeAdmin(){
   document.getElementById('adminOverlay').classList.remove('open');
