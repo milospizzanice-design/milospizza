@@ -483,7 +483,7 @@ details.pr-etape>.pr-et-corps{padding:0 0.9rem 0.8rem}
 .lang-overlay{position:fixed;inset:0;z-index:199;display:none;}
 .lang-overlay.open{display:block;}
 </style>
-<script src="restoglobal-langues.js?v=2026-11-30a"></script>
+<script src="restoglobal-langues.js?v=2026-12-05a"></script>
 </head>
 <body>
 <!-- LANGUAGE SELECTOR -->
@@ -1226,7 +1226,9 @@ function rglAllergene(a, l){ return RGL.ui('al.'+a.id, l) || a.name; }
 // (ou jamais traduits) sont traduits dans toutes les langues, puis réenregistrés. Avant chaque publication aussi.
 // Tant qu'un texte n'est pas retraduit, la carte affiche le français : jamais une traduction qui ne correspond plus.
 let tradTimer = null, tradEnCours = null, tradDerniereErreur = '';
-function tradDonnees(){ return {cats, items, upsells, popups, sections: HOME_GROUPS}; }
+// 05/12/2026 : la bulle promo du flyer (si elle est active) se traduit aussi : elle est affichée sur la page d'accueil à emporter
+function tradBullePromo(){ const c = currentDesign && currentDesign.print_cfg_trifold; const b = c && c.bulle; return (b && b.actif) ? b : null; }
+function tradDonnees(){ const b = tradBullePromo(); return {cats, items, upsells, popups, sections: HOME_GROUPS, promos: b ? [b] : []}; }
 function tradJeton(){ try { return localStorage.getItem('milos_token') || ''; } catch(e){ return ''; } }
 function tradPlanifier(){
   if (!isDraftMode || !tradJeton()) return;
@@ -1234,7 +1236,7 @@ function tradPlanifier(){
   tradTimer = setTimeout(() => tradSynchroniser({silencieux:true}), 4000);
 }
 function tradEtatSauvegarde(){
-  return {menu: JSON.stringify({cats, items, upsells}), popups: JSON.stringify(popups), sections: JSON.stringify(HOME_GROUPS)};
+  return {menu: JSON.stringify({cats, items, upsells}), popups: JSON.stringify(popups), sections: JSON.stringify(HOME_GROUPS), promo: JSON.stringify(tradBullePromo())};
 }
 function sectionsPourSauvegarde(){
   const sc = {};
@@ -1266,6 +1268,10 @@ async function tradEnregistrer(avant){
   }
   if (avant.sections !== apres.sections) {
     const r = await saveKeyToGithub(isDraftMode ? DRAFT_SECTIONS : 'sections.json', sectionsPourSauvegarde());
+    res.push(!!(r && r.content && r.content.sha));
+  }
+  if (avant.promo !== apres.promo) { // traductions de la bulle promo : rangées dans le design (réglages du flyer)
+    const r = await saveKeyToGithub(isDraftMode ? DRAFT_DESIGN : 'design.json', currentDesign);
     res.push(!!(r && r.content && r.content.sha));
   }
   return res.every(Boolean);
@@ -9411,7 +9417,9 @@ function renderPastillePromoAccueil() {
   const cfg = (typeof currentDesign !== 'undefined' && currentDesign && currentDesign.print_cfg_trifold) || null;
   const bu = cfg && cfg.bulle;
   if (!bu || !bu.actif || bu.surSite === false) return;
-  const texte = String(bu.texte || '').trim(), note = String(bu.note || '').trim();
+  // Texte dans la langue choisie (traduction automatique), sinon en français
+  const l = (typeof currentLang !== 'undefined' && currentLang) || 'fr';
+  const texte = String(RGL.lire(bu, 'texte', l) || '').trim(), note = String(RGL.lire(bu, 'note', l) || '').trim();
   if (!texte && !note) return;
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const it = (bu.plats || []).map(id => items.find(x => x.id === id)).find(x => x && !x.archived && ((cfg.photosFlyer || {})[x.id] || x.photoEmporter || x.photo));
