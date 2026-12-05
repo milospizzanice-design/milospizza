@@ -5815,7 +5815,8 @@ function printCfg(fmt) {
   remplir(c.suppl, {actif:true, source:'cat', cat:'', titre:'', note:'', apres:'', casse:'toutes'});
   if (!Array.isArray(c.suppl.ex)) c.suppl.ex = [];
   if (!c.bulle || typeof c.bulle !== 'object' || Array.isArray(c.bulle)) c.bulle = {};
-  remplir(c.bulle, {actif:false, texte:'', note:'', place:'carte', tailleRond:100, taillePhoto:100});
+  // surSite (05/12/2026) : la bulle s'affiche aussi en pastille sur la page d'accueil de la carte à emporter
+  remplir(c.bulle, {actif:false, texte:'', note:'', place:'carte', tailleRond:100, taillePhoto:100, surSite:true});
   if (!Array.isArray(c.bulle.plats)) c.bulle.plats = [];
   c.rows.forEach(r => {
     r.cols = [1, 2, 3].includes(r.cols) ? r.cols : 1;
@@ -6786,6 +6787,7 @@ function printCarteSupplBulle(cfg, quoi) {
       <input type="range" min="70" max="140" step="5" value="${bu.tailleRond || 100}" style="width:100%;" oninput="document.getElementById('prBuR').textContent=this.value+' %';printCouvSet('bulle','tailleRond',+this.value)">` : ''}
       <label class="admin-label">Taille des photos : <span id="prBuP">${bu.taillePhoto || 100} %</span></label>
       <input type="range" min="60" max="180" step="10" value="${bu.taillePhoto || 100}" style="width:100%;" oninput="document.getElementById('prBuP').textContent=this.value+' %';printCouvSet('bulle','taillePhoto',+this.value)">
+      ${cbZ('bulle', 'surSite', '<b>Aussi sur la page d\'accueil de la carte à emporter</b> (pastille ronde en haut à gauche, après « Publier »)', bu)}
       <p class="pr-intro" style="margin-top:0.4rem;">Pour recentrer ou zoomer une photo de la bulle : rubrique « 📸 Photos et médaillons ».</p>
       <p class="pr-aide">Dans la carte, la bulle passe avant les photos de plats ; s'il ne reste pas assez de place, un message le signale. Les plats de la bulle ne sont pas répétés dans les photos des volets.</p>`;
   }
