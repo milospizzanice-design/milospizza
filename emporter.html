@@ -356,6 +356,15 @@ details.pr-etape>.pr-et-corps{padding:0 0.9rem 0.8rem}
 .home-page.active{display:flex;}
 .home-header{text-align:center;padding:1.2rem 1rem 0.8rem;flex-shrink:0;}
 .home-logo{height:100px;width:auto;display:block;margin:0 auto 0.2rem;filter:drop-shadow(0 3px 8px rgba(155,28,28,0.3)) contrast(1.1) saturate(1.2);cursor:pointer;}
+/* 05/12/2026 : pastille promo (bulle du flyer) sur la page d'accueil, comme l'autocollant du coin de la couverture */
+.home-header{position:relative;}
+.home-promo{position:absolute;left:12px;top:8px;width:118px;height:118px;transform:rotate(-8deg);z-index:3;cursor:pointer;-webkit-tap-highlight-color:transparent;}
+.home-promo .rond{position:absolute;inset:0;border-radius:50%;background:var(--bc,var(--rouge));color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:14px 13px;box-shadow:0 3px 10px rgba(0,0,0,0.25);border:2px solid #fff;overflow:hidden;}
+.home-promo .rond b{font-family:var(--ft-promo,'Cormorant Garamond',serif);font-style:italic;font-weight:600;font-size:calc(14px * var(--f,1));line-height:1.02;letter-spacing:-0.01em;}
+.home-promo .rond span{font-family:'Montserrat',sans-serif;font-weight:600;font-size:calc(8.5px * var(--f,1));line-height:1.15;margin-top:3px;}
+.home-promo .ph{position:absolute;left:-8px;top:92px;width:56px;height:56px;border-radius:50%;overflow:hidden;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.3);background:#fff;transform:rotate(8deg);-webkit-mask-image:-webkit-radial-gradient(white,black);}
+.home-promo .ph img{display:block;width:100%;height:100%;object-fit:cover;}
+@media (min-width:700px){.home-promo{left:calc(50% - 300px);}}
 .home-tagline{font-family:'Cormorant Garamond',serif;font-style:italic;font-size:0.9rem;color:var(--gris);letter-spacing:0.05em;}
 .home-grid{display:flex;flex-direction:column;gap:1rem;padding:1rem;flex:1;}
 .home-card{position:relative;border-radius:16px;overflow:hidden;flex:1;min-height:220px;cursor:pointer;box-shadow:0 4px 15px rgba(0,0,0,0.15);transition:transform 0.2s,box-shadow 0.2s;}
@@ -474,7 +483,7 @@ details.pr-etape>.pr-et-corps{padding:0 0.9rem 0.8rem}
 .lang-overlay{position:fixed;inset:0;z-index:199;display:none;}
 .lang-overlay.open{display:block;}
 </style>
-<script src="restoglobal-langues.js?v=2026-11-30a"></script>
+<script src="restoglobal-langues.js?v=2026-12-05a"></script>
 </head>
 <body>
 <!-- LANGUAGE SELECTOR -->
@@ -1217,7 +1226,9 @@ function rglAllergene(a, l){ return RGL.ui('al.'+a.id, l) || a.name; }
 // (ou jamais traduits) sont traduits dans toutes les langues, puis réenregistrés. Avant chaque publication aussi.
 // Tant qu'un texte n'est pas retraduit, la carte affiche le français : jamais une traduction qui ne correspond plus.
 let tradTimer = null, tradEnCours = null, tradDerniereErreur = '';
-function tradDonnees(){ return {cats, items, upsells, popups, sections: HOME_GROUPS}; }
+// 05/12/2026 : la bulle promo du flyer (si elle est active) se traduit aussi : elle est affichée sur la page d'accueil à emporter
+function tradBullePromo(){ const c = currentDesign && currentDesign.print_cfg_trifold; const b = c && c.bulle; return (b && b.actif) ? b : null; }
+function tradDonnees(){ const b = tradBullePromo(); return {cats, items, upsells, popups, sections: HOME_GROUPS, promos: b ? [b] : []}; }
 function tradJeton(){ try { return localStorage.getItem('milos_token') || ''; } catch(e){ return ''; } }
 function tradPlanifier(){
   if (!isDraftMode || !tradJeton()) return;
@@ -1225,7 +1236,7 @@ function tradPlanifier(){
   tradTimer = setTimeout(() => tradSynchroniser({silencieux:true}), 4000);
 }
 function tradEtatSauvegarde(){
-  return {menu: JSON.stringify({cats, items, upsells}), popups: JSON.stringify(popups), sections: JSON.stringify(HOME_GROUPS)};
+  return {menu: JSON.stringify({cats, items, upsells}), popups: JSON.stringify(popups), sections: JSON.stringify(HOME_GROUPS), promo: JSON.stringify(tradBullePromo())};
 }
 function sectionsPourSauvegarde(){
   const sc = {};
@@ -1257,6 +1268,10 @@ async function tradEnregistrer(avant){
   }
   if (avant.sections !== apres.sections) {
     const r = await saveKeyToGithub(isDraftMode ? DRAFT_SECTIONS : 'sections.json', sectionsPourSauvegarde());
+    res.push(!!(r && r.content && r.content.sha));
+  }
+  if (avant.promo !== apres.promo) { // traductions de la bulle promo : rangées dans le design (réglages du flyer)
+    const r = await saveKeyToGithub(isDraftMode ? DRAFT_DESIGN : 'design.json', currentDesign);
     res.push(!!(r && r.content && r.content.sha));
   }
   return res.every(Boolean);
@@ -5483,7 +5498,8 @@ function printCfg(fmt) {
   remplir(c.suppl, {actif:true, source:'cat', cat:'', titre:'', note:'', apres:'', casse:'toutes'});
   if (!Array.isArray(c.suppl.ex)) c.suppl.ex = [];
   if (!c.bulle || typeof c.bulle !== 'object' || Array.isArray(c.bulle)) c.bulle = {};
-  remplir(c.bulle, {actif:false, texte:'', note:'', place:'carte', tailleRond:100, taillePhoto:100});
+  // surSite (05/12/2026) : la bulle s'affiche aussi en pastille sur la page d'accueil de la carte à emporter
+  remplir(c.bulle, {actif:false, texte:'', note:'', place:'carte', tailleRond:100, taillePhoto:100, surSite:true});
   if (!Array.isArray(c.bulle.plats)) c.bulle.plats = [];
   c.rows.forEach(r => {
     r.cols = [1, 2, 3].includes(r.cols) ? r.cols : 1;
@@ -6454,6 +6470,7 @@ function printCarteSupplBulle(cfg, quoi) {
       <input type="range" min="70" max="140" step="5" value="${bu.tailleRond || 100}" style="width:100%;" oninput="document.getElementById('prBuR').textContent=this.value+' %';printCouvSet('bulle','tailleRond',+this.value)">` : ''}
       <label class="admin-label">Taille des photos : <span id="prBuP">${bu.taillePhoto || 100} %</span></label>
       <input type="range" min="60" max="180" step="10" value="${bu.taillePhoto || 100}" style="width:100%;" oninput="document.getElementById('prBuP').textContent=this.value+' %';printCouvSet('bulle','taillePhoto',+this.value)">
+      ${cbZ('bulle', 'surSite', '<b>Aussi sur la page d\'accueil de la carte à emporter</b> (pastille ronde en haut à gauche, après « Publier »)', bu)}
       <p class="pr-intro" style="margin-top:0.4rem;">Pour recentrer ou zoomer une photo de la bulle : rubrique « 📸 Photos et médaillons ».</p>
       <p class="pr-aide">Dans la carte, la bulle passe avant les photos de plats ; s'il ne reste pas assez de place, un message le signale. Les plats de la bulle ne sont pas répétés dans les photos des volets.</p>`;
   }
@@ -9388,6 +9405,49 @@ function renderHomePage(l) {
   grid.style.display = 'flex';
   grid.style.flexDirection = 'column';
   grid.style.flex = '1';
+  try { renderPastillePromoAccueil(); } catch(e) { console.error('pastille promo', e); }
+}
+// 05/12/2026 : la bulle promo du flyer (Impression › Flyer › Bulle promo) en pastille sur la page d'accueil.
+// Mêmes texte, couleur, photo et cadrage que sur le flyer ; « Aussi sur la page d'accueil… » décoché = pas de pastille.
+function renderPastillePromoAccueil() {
+  const hd = document.querySelector('#homePage .home-header');
+  if (!hd) return;
+  const ancien = document.getElementById('homePromo');
+  if (ancien) ancien.remove();
+  const cfg = (typeof currentDesign !== 'undefined' && currentDesign && currentDesign.print_cfg_trifold) || null;
+  const bu = cfg && cfg.bulle;
+  if (!bu || !bu.actif || bu.surSite === false) return;
+  // Texte dans la langue choisie (traduction automatique), sinon en français
+  const l = (typeof currentLang !== 'undefined' && currentLang) || 'fr';
+  const texte = String(RGL.lire(bu, 'texte', l) || '').trim(), note = String(RGL.lire(bu, 'note', l) || '').trim();
+  if (!texte && !note) return;
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  const it = (bu.plats || []).map(id => items.find(x => x.id === id)).find(x => x && !x.archived && ((cfg.photosFlyer || {})[x.id] || x.photoEmporter || x.photo));
+  const photo = it ? ((cfg.photosFlyer || {})[it.id] || cld(it.photoEmporter || it.photo, 300)) : '';
+  const c = (it && (cfg.cadrages || {})[it.id]) || {};
+  const x = c.x != null ? c.x : 50, y = c.y != null ? c.y : 50, z = c.z || 1;
+  const stImg = `object-position:${x}% ${y}%` + (z > 1 ? `;transform:scale(${z});transform-origin:${x}% ${y}%` : '');
+  // Couleur : comme sur le flyer (« Rouge adouci » = rouge du site mélangé à 30 % de blanc)
+  const d = currentDesign || {};
+  const hexa = h => { const m = /^#?([0-9a-f]{6})$/i.exec(String(h || '').trim()); return m ? parseInt(m[1], 16) : null; };
+  let bc = d.rouge || '#9B1C1C';
+  if (bu.couleur === 'vert') bc = d.vert || '#6B7E5A';
+  else if (bu.couleur === 'brun') bc = d.brun || '#3D2B1F';
+  else if (bu.couleur !== 'rouge') { const n = hexa(d.rouge || '#9B1C1C'); if (n != null) { const m = v => Math.round(v + (255 - v) * 0.3); bc = `rgb(${m(n >> 16 & 255)},${m(n >> 8 & 255)},${m(n & 255)})`; } }
+  const el = document.createElement('div');
+  el.id = 'homePromo';
+  el.className = 'home-promo';
+  el.style.setProperty('--bc', bc);
+  if (d.font_title) el.style.setProperty('--ft-promo', d.font_title);
+  el.innerHTML = `<div class="rond">${texte ? `<b>${esc(texte)}</b>` : ''}${note ? `<span>${esc(note)}</span>` : ''}</div>`
+    + (photo ? `<div class="ph"><img src="${esc(photo)}" alt="" style="${stImg}"></div>` : '');
+  // Toucher la pastille : ouvre la section qui contient le plat de la promo
+  const cle = it ? Object.keys(HOME_GROUPS).find(k => (HOME_GROUPS[k].catIds || []).includes(it.cat)) : null;
+  if (cle) el.onclick = () => openSectionPage(cle);
+  hd.appendChild(el);
+  // Texte trop long pour le rond : on le resserre (jusqu'à 65 %)
+  const rd = el.firstElementChild;
+  for (let f = 1; f > 0.65 && rd.scrollHeight > rd.clientHeight + 1; f -= 0.05) rd.style.setProperty('--f', String(Math.round((f - 0.05) * 100) / 100));
 }
 
 function enterFromHome(catId) {
@@ -9493,6 +9553,7 @@ async function init(){
     });
   }
   renderMenu();
+  try { renderPastillePromoAccueil(); } catch(e) {}
 
   if (goStraightToAdmin) {
     window.cameFromDirectLogin = true;

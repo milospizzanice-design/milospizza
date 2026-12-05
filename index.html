@@ -486,7 +486,7 @@ details.pr-etape>.pr-et-corps{padding:0 0.9rem 0.8rem}
 .lang-overlay{position:fixed;inset:0;z-index:199;display:none;}
 .lang-overlay.open{display:block;}
 </style>
-<script src="restoglobal-langues.js?v=2026-11-30a"></script>
+<script src="restoglobal-langues.js?v=2026-12-05a"></script>
 </head>
 <body>
 <!-- LANGUAGE SELECTOR -->
@@ -1240,7 +1240,9 @@ function rglAllergene(a, l){ return RGL.ui('al.'+a.id, l) || a.name; }
 // (ou jamais traduits) sont traduits dans toutes les langues, puis réenregistrés. Avant chaque publication aussi.
 // Tant qu'un texte n'est pas retraduit, la carte affiche le français : jamais une traduction qui ne correspond plus.
 let tradTimer = null, tradEnCours = null, tradDerniereErreur = '';
-function tradDonnees(){ return {cats, items, upsells, popups, sections: HOME_GROUPS}; }
+// 05/12/2026 : la bulle promo du flyer (si elle est active) se traduit aussi : elle est affichée sur la page d'accueil à emporter
+function tradBullePromo(){ const c = currentDesign && currentDesign.print_cfg_trifold; const b = c && c.bulle; return (b && b.actif) ? b : null; }
+function tradDonnees(){ const b = tradBullePromo(); return {cats, items, upsells, popups, sections: HOME_GROUPS, promos: b ? [b] : []}; }
 function tradJeton(){ try { return localStorage.getItem('milos_token') || ''; } catch(e){ return ''; } }
 function tradPlanifier(){
   if (!isDraftMode || !tradJeton()) return;
@@ -1248,7 +1250,7 @@ function tradPlanifier(){
   tradTimer = setTimeout(() => tradSynchroniser({silencieux:true}), 4000);
 }
 function tradEtatSauvegarde(){
-  return {menu: JSON.stringify({cats, items, upsells}), popups: JSON.stringify(popups), sections: JSON.stringify(HOME_GROUPS)};
+  return {menu: JSON.stringify({cats, items, upsells}), popups: JSON.stringify(popups), sections: JSON.stringify(HOME_GROUPS), promo: JSON.stringify(tradBullePromo())};
 }
 function sectionsPourSauvegarde(){
   const sc = {};
@@ -1280,6 +1282,10 @@ async function tradEnregistrer(avant){
   }
   if (avant.sections !== apres.sections) {
     const r = await saveKeyToGithub(isDraftMode ? DRAFT_SECTIONS : 'sections.json', sectionsPourSauvegarde());
+    res.push(!!(r && r.content && r.content.sha));
+  }
+  if (avant.promo !== apres.promo) { // traductions de la bulle promo : rangées dans le design (réglages du flyer)
+    const r = await saveKeyToGithub(isDraftMode ? DRAFT_DESIGN : 'design.json', currentDesign);
     res.push(!!(r && r.content && r.content.sha));
   }
   return res.every(Boolean);
@@ -5815,7 +5821,8 @@ function printCfg(fmt) {
   remplir(c.suppl, {actif:true, source:'cat', cat:'', titre:'', note:'', apres:'', casse:'toutes'});
   if (!Array.isArray(c.suppl.ex)) c.suppl.ex = [];
   if (!c.bulle || typeof c.bulle !== 'object' || Array.isArray(c.bulle)) c.bulle = {};
-  remplir(c.bulle, {actif:false, texte:'', note:'', place:'carte', tailleRond:100, taillePhoto:100});
+  // surSite (05/12/2026) : la bulle s'affiche aussi en pastille sur la page d'accueil de la carte à emporter
+  remplir(c.bulle, {actif:false, texte:'', note:'', place:'carte', tailleRond:100, taillePhoto:100, surSite:true});
   if (!Array.isArray(c.bulle.plats)) c.bulle.plats = [];
   c.rows.forEach(r => {
     r.cols = [1, 2, 3].includes(r.cols) ? r.cols : 1;
@@ -6786,6 +6793,7 @@ function printCarteSupplBulle(cfg, quoi) {
       <input type="range" min="70" max="140" step="5" value="${bu.tailleRond || 100}" style="width:100%;" oninput="document.getElementById('prBuR').textContent=this.value+' %';printCouvSet('bulle','tailleRond',+this.value)">` : ''}
       <label class="admin-label">Taille des photos : <span id="prBuP">${bu.taillePhoto || 100} %</span></label>
       <input type="range" min="60" max="180" step="10" value="${bu.taillePhoto || 100}" style="width:100%;" oninput="document.getElementById('prBuP').textContent=this.value+' %';printCouvSet('bulle','taillePhoto',+this.value)">
+      ${cbZ('bulle', 'surSite', '<b>Aussi sur la page d\'accueil de la carte à emporter</b> (pastille ronde en haut à gauche, après « Publier »)', bu)}
       <p class="pr-intro" style="margin-top:0.4rem;">Pour recentrer ou zoomer une photo de la bulle : rubrique « 📸 Photos et médaillons ».</p>
       <p class="pr-aide">Dans la carte, la bulle passe avant les photos de plats ; s'il ne reste pas assez de place, un message le signale. Les plats de la bulle ne sont pas répétés dans les photos des volets.</p>`;
   }

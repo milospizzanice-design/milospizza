@@ -160,6 +160,11 @@
     (d.popups||[]).forEach(function(p){
       ['badge','title','desc'].forEach(function(f){add(p,f,'popup',RGL.fr(p,'title'),'popup:'+p.id+':'+f);});
     });
+    // 05/12/2026 : bulle promo (texte et petite ligne), affichée en pastille sur la page d'accueil à emporter
+    (d.promos||[]).forEach(function(p,i){
+      if(!p)return;
+      ['texte','note'].forEach(function(f){add(p,f,'popup','Bulle promo (offre)','promo:'+i+':'+f);});
+    });
     var S=d.sections||{};
     Object.keys(S).forEach(function(k){
       var g=S[k];if(!g)return;
