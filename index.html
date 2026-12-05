@@ -21,7 +21,7 @@
 <style>
 :root{--rouge:#9B1C1C;--rouge-clair:#C0392B;--creme:#F5F0E8;--creme-fonce:#EDE6D8;--vert:#6B7E5A;--brun:#3D2B1F;--texte:#2C2010;--gris:#888;}
 *{margin:0;padding:0;box-sizing:border-box;}
-body{background:var(--creme);font-family:'Montserrat',sans-serif;color:var(--texte);min-height:100vh;}
+body{background:var(--creme);font-family:'Montserrat',sans-serif;color:var(--texte);min-height:100vh;font-variant-numeric:lining-nums;} /* 05/12/2026 : prix en chiffres « droits » (Cormorant les dessine sinon à l'ancienne : 1 comme un I, 7 qui descend) */
 header{background:var(--creme);text-align:center;padding:1.2rem 1rem 0.8rem;border-bottom:2px solid var(--rouge);position:sticky;top:0;z-index:100;box-shadow:0 2px 20px rgba(155,28,28,0.08);}
 .logo-img{height:130px;width:auto;display:block;margin:0 auto 0.4rem;cursor:pointer;filter:drop-shadow(0 3px 8px rgba(155,28,28,0.3)) contrast(1.1) saturate(1.2);}
 .logo-sub{display:none;}
@@ -208,6 +208,28 @@ nav button.active,nav button:hover{color:#fff;border-bottom-color:#fff;backgroun
 .pr-titre{font-size:0.8rem!important;color:#9B1C1C!important;margin-top:1rem!important;}
 .pr-opt{display:block;font-size:0.78rem;font-family:'Montserrat',sans-serif;margin-bottom:0.45rem;line-height:1.35;}
 .pr-aide{font-size:0.7rem;color:#999;margin-bottom:0.5rem;}
+/* 05/12/2026 : éditeur d'impression en rubriques repliables ; flyer : ordre propre (style.order), explications derrière ⓘ */
+details.pr-etape{border:1px solid #e8e2d8;border-radius:12px;background:#fff;margin:0 0 0.6rem;}
+details.pr-etape>summary{list-style:none;cursor:pointer;padding:0.8rem 0.9rem;display:flex;align-items:center;flex-wrap:wrap;gap:0.15rem 0.5rem;font:600 0.86rem/1.25 'Montserrat',sans-serif;color:#3D2B1F;}
+details.pr-etape>summary::-webkit-details-marker{display:none}
+details.pr-etape>summary:after{content:'▾';margin-left:auto;color:#9B1C1C;font-size:0.9rem;transition:transform .2s}
+details.pr-etape[open]>summary:after{transform:rotate(180deg)}
+details.pr-etape[open]>summary{border-bottom:1px solid #f0ebe3;margin-bottom:0.5rem}
+details.pr-etape>summary .st{font-weight:400;font-size:0.68rem;color:#999;}
+details.pr-etape>.pr-et-corps{padding:0 0.9rem 0.8rem}
+.pr-reglages.pr-flyer{display:flex;flex-direction:column}
+.pr-flyer #printBlocCarte,.pr-flyer #printCouvBox,.pr-flyer #printBlocEtabs{display:contents}
+.pr-reglages.pr-flyer>*,.pr-flyer #printBlocCarte>*,.pr-flyer #printCouvBox>*,.pr-flyer #printBlocEtabs>*{flex-shrink:0;min-width:0}
+.pr-flyer details.pr-etape:not(.aide-ouverte) .pr-aide{display:none}
+.pr-aide-btn{display:none;border:0;background:#f4efe7;color:#6b5a4c;border-radius:20px;font:600 0.68rem 'Montserrat',sans-serif;padding:0.25rem 0.6rem;margin:0 0 0.5rem;cursor:pointer}
+.pr-flyer .pr-aide-btn{display:inline-block}
+.pr-intro{font-size:0.74rem;color:#5c4b3e;margin:0 0 0.55rem;line-height:1.45}
+.pr-ph-ligne{display:flex;gap:0.6rem;align-items:center;padding:0.5rem 0;border-top:1px solid #f0ebe3}
+.pr-md{width:68px;height:68px;border-radius:50%;overflow:hidden;border:2px solid #9B1C1C;flex:none;background:#fff;-webkit-mask-image:-webkit-radial-gradient(white,black)}
+.pr-md img{display:block;width:100%;height:100%;object-fit:cover}
+.pr-ph-ctl{flex:1;min-width:0;font:0.74rem 'Montserrat',sans-serif}
+.pr-fleches{display:flex;flex-wrap:wrap;gap:0.25rem;margin:0.3rem 0}
+.pr-fleches button{min-width:34px;height:32px;border:1px solid #ddd;border-radius:8px;background:#faf8f4;font-size:0.9rem;cursor:pointer;padding:0 0.4rem}
 .pr-prev{position:relative;background:#fff;padding:0.3rem 0 0.5rem;margin-bottom:0.4rem;}
 /* Aperçu : outils (plein écran, zoom) + bouton flottant sur téléphone */
 .pr-outils{display:flex;flex-wrap:wrap;gap:0.4rem;align-items:center;margin:0 0 0.4rem;}
@@ -920,7 +942,7 @@ nav button.active,nav button:hover{color:#fff;border-bottom-color:#fff;backgroun
             <div id="printQrBox"></div>
 
             <div id="printBlocCarte">
-            <div class="admin-label pr-titre">Contenu à afficher <span id="printFmtNom" style="color:#aaa;font-size:0.65rem;"></span></div>
+            <details class="pr-etape" data-et="contenu" data-of="5" open ontoggle="window.printEtapeToggle&&printEtapeToggle(this)"><summary><span class="t" data-t="Contenu à afficher" data-t-flyer="🍕 Plats, catégories et mentions">Contenu à afficher</span> <span id="printFmtNom" class="st"></span></summary><div class="pr-et-corps">
             <label class="admin-label">Source de la carte</label>
             <select class="cat-select" id="printSource" onchange="printSetSource(this.value)">
               <option value="surplace">🍽️ Sur place — plats et prix du site sur place</option>
@@ -933,8 +955,9 @@ nav button.active,nav button:hover{color:#fff;border-bottom-color:#fff;backgroun
             <div id="printCatList" style="margin-bottom:0.6rem;"></div>
             <label class="admin-label">Restaurants affichés sur ce format</label>
             <div id="printEtabsFmt" style="margin-bottom:0.6rem;"></div>
+</div></details>
 
-            <div class="admin-label pr-titre">Mise en page</div>
+            <details class="pr-etape" data-et="mise" data-of="8" open ontoggle="window.printEtapeToggle&&printEtapeToggle(this)"><summary><span class="t" data-t="Mise en page" data-t-flyer="📐 Mise en page">Mise en page</span></summary><div class="pr-et-corps">
             <label class="admin-label">Disposition</label>
             <label class="pr-opt"><input type="radio" name="printMode" value="auto" onchange="printSetMode(this.value)"> <b>Automatique</b> — les catégories s'enchaînent dans l'ordre de la carte</label>
             <label class="pr-opt"><input type="radio" name="printMode" value="manuel" onchange="printSetMode(this.value)"> <b>Manuelle</b> — vous composez la page rangée par rangée</label>
@@ -954,15 +977,15 @@ nav button.active,nav button:hover{color:#fff;border-bottom-color:#fff;backgroun
             <label id="printOptNewPage" class="pr-opt"><input type="checkbox" id="printNewPage" onchange="printCollectFmt()"> Chaque catégorie commence sur une nouvelle page</label>
             <label id="printOptInfos" class="pr-opt"><input type="checkbox" id="printInfos" checked onchange="printCollectFmt()"> Afficher les horaires, adresses et QR codes</label>
             <p id="printAideAuto" class="pr-aide" style="margin:0.3rem 0 0.6rem;">Une catégorie n'est jamais coupée entre deux pages (ni entre deux volets du dépliant) : elle passe entière sur la page suivante.</p>
-            <div id="printLayoutBox"></div>
+            <div id="printLayoutBox"></div></div></details>
             <div id="printCouvBox"></div>
 
-            <div class="admin-label pr-titre">Photo</div>
+            <details class="pr-etape" data-et="photo" data-of="2" open ontoggle="window.printEtapeToggle&&printEtapeToggle(this)"><summary><span class="t" data-t="Photo" data-t-flyer="🖼️ Photo de couverture">Photo</span></summary><div class="pr-et-corps">
             <p id="printPhotoAide" class="pr-aide"></p>
-            <div id="printPhotoBox" style="margin-bottom:0.6rem;"></div>
+            <div id="printPhotoBox" style="margin-bottom:0.6rem;"></div></div></details>
             </div><!-- fin #printBlocCarte -->
 
-            <div class="admin-label pr-titre">Enseigne et textes <span style="color:#aaa;font-size:0.65rem;">(communs à tous les formats)</span></div>
+            <details class="pr-etape" data-et="textes" data-of="9" open ontoggle="window.printEtapeToggle&&printEtapeToggle(this)"><summary><span class="t" data-t="Enseigne et textes" data-t-flyer="✏️ Enseigne et textes">Enseigne et textes</span> <span class="st">communs à tous les formats</span></summary><div class="pr-et-corps">
             <label class="admin-label">Nom affiché</label>
             <input class="admin-input" id="print_nom">
             <label class="admin-label">Accroche sous le nom <span style="font-size:0.65rem;color:#aaa;">(facultatif)</span></label>
@@ -973,25 +996,25 @@ nav button.active,nav button:hover{color:#fff;border-bottom-color:#fff;backgroun
             <textarea class="admin-input" id="print_infos" rows="2" style="resize:vertical;" placeholder="ex. Terrasse · Parking à 50 m"></textarea>
             <label class="admin-label">Mention en bas de page</label>
             <input class="admin-input" id="print_mention">
-            </div>
+            </div></div></details>
 
             <div id="printBlocEtabs"><!-- inutile pour l'affichette QR code : masqué -->
-            <div class="admin-label pr-titre">Restaurants, adresses et horaires <span style="color:#aaa;font-size:0.65rem;">(communs à tous les formats)</span></div>
+            <details class="pr-etape" data-et="etabs" data-of="10" open ontoggle="window.printEtapeToggle&&printEtapeToggle(this)"><summary><span class="t" data-t="Restaurants, adresses et horaires" data-t-flyer="🏪 Restaurants, adresses et horaires">Restaurants, adresses et horaires</span> <span class="st">communs à tous les formats</span></summary><div class="pr-et-corps">
             <p class="pr-aide">Pour chaque restaurant : une ligne par horaire, en cochant les jours où il s'applique. À l'impression, les jours qui se suivent sont regroupés (« Lundi – Vendredi »). Le choix des restaurants affichés se fait format par format (rubrique « Contenu à afficher »).</p>
-            <div id="printEtabsEdit"></div>
+            <div id="printEtabsEdit"></div></div></details>
             </div>
 
-            <div class="admin-label pr-titre">Liens des QR codes <span style="color:#aaa;font-size:0.65rem;">(lien vide = pas de QR code)</span></div>
+            <details class="pr-etape" data-et="liens" data-of="11" open ontoggle="window.printEtapeToggle&&printEtapeToggle(this)"><summary><span class="t" data-t="Liens des QR codes" data-t-flyer="🔗 Liens des QR codes">Liens des QR codes</span> <span class="st">lien vide = pas de QR code</span></summary><div class="pr-et-corps">
             <label class="admin-label">Sur place — lien de la carte</label>
             <input class="admin-input" id="print_qr_surplace" placeholder="https://…">
             <label class="admin-label">Vente à emporter — lien de commande</label>
             <input class="admin-input" id="print_qr_emporter" placeholder="https://…">
             <label class="admin-label">Livraison — lien de commande</label>
-            <input class="admin-input" id="print_qr_livraison" placeholder="https://… (ex. votre page de livraison)">
+            <input class="admin-input" id="print_qr_livraison" placeholder="https://… (ex. votre page de livraison)"></div></details>
 
-            <button class="admin-save-btn" style="background:var(--vert);margin:0.8rem 0 0.5rem;" onclick="printEnregistrerReglages()">💾 Enregistrer les réglages</button>
+            <div data-of="12"><button class="admin-save-btn" style="background:var(--vert);margin:0.8rem 0 0.5rem;" onclick="printEnregistrerReglages()">💾 Enregistrer les réglages</button>
             <button class="admin-save-btn" id="printBtnCreer" onclick="openPrintMenu()">🖨️ Créer la carte à imprimer</button>
-            <p class="pr-aide" style="margin-top:0.6rem;line-height:1.5;">La carte s'ouvre dans un nouvel onglet : cliquez sur « Imprimer / Enregistrer en PDF ». Pour l'A1 et le dépliant (à envoyer à un imprimeur), faites-le depuis un ordinateur avec Chrome ou Edge, choisissez « Enregistrer au format PDF », marges « Aucune » et cochez « Graphiques d'arrière-plan ». Les réglages sont enregistrés en fermant l'éditeur ; pensez ensuite à ✅ Publier pour les mettre en ligne.</p>
+            <p class="pr-aide" style="margin-top:0.6rem;line-height:1.5;">La carte s'ouvre dans un nouvel onglet : cliquez sur « Imprimer / Enregistrer en PDF ». Pour l'A1 et le dépliant (à envoyer à un imprimeur), faites-le depuis un ordinateur avec Chrome ou Edge, choisissez « Enregistrer au format PDF », marges « Aucune » et cochez « Graphiques d'arrière-plan ». Les réglages sont enregistrés en fermant l'éditeur ; pensez ensuite à ✅ Publier pour les mettre en ligne.</p></div>
           </div>
         </div>
         </div><!-- fin #printEditeur -->
@@ -5753,7 +5776,10 @@ function printCfg(fmt) {
                 // nouveau volet ; regroupes = {id du plat: nom de la ligne commune} (plusieurs plats sur une ligne)
                 ordreCats:[], voletNeuf:[], regroupes:{},
                 // photosFlyer = {id du plat: photo propre au flyer (chemin ou lien)}, prioritaire sur la photo du site
-                photosFlyer:{}};
+                photosFlyer:{},
+                // 05/12/2026 : cadrages = {id du plat: {x, y (0-100 : point de la photo au centre du médaillon), z (zoom 1-3)}} ;
+                // photoPlace = {id du plat: catégorie sous laquelle placer sa photo (vide = sa propre catégorie)}
+                cadrages:{}, photoPlace:{}};
   // Objet modifié sur place (jamais recréé) : une modification faite juste avant reste visible partout
   if (!currentDesign[cle] || typeof currentDesign[cle] !== 'object') currentDesign[cle] = {};
   const c = currentDesign[cle];
@@ -5766,6 +5792,8 @@ function printCfg(fmt) {
   if (!Array.isArray(c.voletNeuf)) c.voletNeuf = [];
   if (!c.regroupes || typeof c.regroupes !== 'object' || Array.isArray(c.regroupes)) c.regroupes = {};
   if (!c.photosFlyer || typeof c.photosFlyer !== 'object' || Array.isArray(c.photosFlyer)) c.photosFlyer = {};
+  if (!c.cadrages || typeof c.cadrages !== 'object' || Array.isArray(c.cadrages)) c.cadrages = {};
+  if (!c.photoPlace || typeof c.photoPlace !== 'object' || Array.isArray(c.photoPlace)) c.photoPlace = {};
   if (!PRINT_SOURCES[c.source]) c.source = 'surplace';
   // Flyer : contenu de la couverture (première page) et du dos — complétés sur place, jamais recréés
   const remplir = (o, def) => { Object.keys(def).forEach(k => { if (o[k] === undefined) o[k] = def[k]; }); };
@@ -5787,7 +5815,7 @@ function printCfg(fmt) {
   remplir(c.suppl, {actif:true, source:'cat', cat:'', titre:'', note:'', apres:'', casse:'toutes'});
   if (!Array.isArray(c.suppl.ex)) c.suppl.ex = [];
   if (!c.bulle || typeof c.bulle !== 'object' || Array.isArray(c.bulle)) c.bulle = {};
-  remplir(c.bulle, {actif:false, texte:'', note:'', place:'carte'});
+  remplir(c.bulle, {actif:false, texte:'', note:'', place:'carte', tailleRond:100, taillePhoto:100});
   if (!Array.isArray(c.bulle.plats)) c.bulle.plats = [];
   c.rows.forEach(r => {
     r.cols = [1, 2, 3].includes(r.cols) ? r.cols : 1;
@@ -6466,12 +6494,137 @@ function renderPrintMiseEnPage() {
   renderPrintCouv();
 }
 
+// ── 05/12/2026 : rubriques repliables de l'éditeur ───────────────────────────────────────────────────
+// Flyer : toutes fermées au départ (on ouvre celle qu'on règle), dans un ordre propre (couverture d'abord) ;
+// les explications longues sont derrière « ⓘ Explications ». Autres formats : rubriques ouvertes, comme avant.
+const printEtapesOuv = new Set();
+let printEtapesFmt = null, printEtapesAuto = false;
+function printEtapeToggle(d) {
+  if (printEtapesAuto || !d || !d.dataset || !d.dataset.et) return;
+  const reg = d.closest('.pr-reglages');
+  if (!reg || !reg.classList.contains('pr-flyer')) return;
+  if (d.open) printEtapesOuv.add(d.dataset.et); else printEtapesOuv.delete(d.dataset.et);
+}
+function printEtape(et, ordre, titre, statut, corps, intro) {
+  const ouvert = printEtapesOuv.has(et);
+  return `<details class="pr-etape" data-et="${et}" data-of="${ordre}"${ouvert ? ' open' : ''} ontoggle="printEtapeToggle(this)">
+    <summary><span class="t">${titre}</span>${statut ? ` <span class="st">${statut}</span>` : ''}</summary>
+    <div class="pr-et-corps">${intro ? `<p class="pr-intro">${intro}</p>` : ''}${/class="pr-aide"/.test(corps) ? '<button type="button" class="pr-aide-btn" onclick="this.closest(\'details\').classList.toggle(\'aide-ouverte\')">ⓘ Explications</button>' : ''}${corps}</div></details>`;
+}
+function printOrdreEtapes() {
+  const reg = document.querySelector('.pr-reglages');
+  if (!reg) return;
+  const fmt = printFmtAffiche || printFmt(), fl = fmt === 'trifold';
+  reg.classList.toggle('pr-flyer', fl);
+  reg.querySelectorAll('[data-of]').forEach(el => { el.style.order = fl ? el.dataset.of : ''; });
+  reg.querySelectorAll('[data-t-flyer]').forEach(el => { el.textContent = fl ? el.dataset.tFlyer : el.dataset.t; });
+  if (printEtapesFmt !== fmt) {
+    printEtapesFmt = fmt;
+    printEtapesAuto = true;
+    reg.querySelectorAll('details.pr-etape[data-et]').forEach(d => { d.open = !fl || printEtapesOuv.has(d.dataset.et); });
+    setTimeout(() => { printEtapesAuto = false; }, 0);
+  }
+}
+// ── Photos du flyer : médaillons cadrés (déplacer / zoomer) et emplacement choisi ──
+function printPhotoUrl(cfg, it) {
+  const f = (cfg.photosFlyer || {})[it.id];
+  if (f) return f;
+  const b = (cfg.source === 'emporter' && it.photoEmporter) || it.photo;
+  return b ? cld(b, 300) : '';
+}
+function printCadStyle(c) {
+  c = c || {};
+  const x = c.x != null ? c.x : 50, y = c.y != null ? c.y : 50, z = c.z || 1;
+  return `object-position:${x}% ${y}%` + (z > 1 ? `;transform:scale(${z});transform-origin:${x}% ${y}%` : '');
+}
+// dx, dy : déplacement de la photo (en % ; flèche ◀ = la photo part à gauche) ; dz : zoom ; tout à 0 = recentrer
+function printCadrer(id, dx, dy, dz) {
+  const cfg = printCfg('trifold');
+  if (!dx && !dy && !dz) delete cfg.cadrages[id];
+  else {
+    const c = cfg.cadrages[id] || {x: 50, y: 50, z: 1};
+    const borne = (v, a, b) => Math.max(a, Math.min(b, v));
+    c.x = borne((c.x != null ? +c.x : 50) - dx, 0, 100);
+    c.y = borne((c.y != null ? +c.y : 50) - dy, 0, 100);
+    c.z = Math.round(borne((+c.z || 1) + dz, 1, 3) * 100) / 100;
+    cfg.cadrages[id] = c;
+  }
+  document.querySelectorAll('.pr-md[data-id]').forEach(el => {
+    if (el.dataset.id !== id) return;
+    const im = el.querySelector('img'); if (im) im.style.cssText = printCadStyle(cfg.cadrages[id]);
+  });
+  const z = document.getElementById('prZoom_' + id); if (z) z.textContent = '× ' + String((cfg.cadrages[id] || {}).z || 1).replace('.', ',');
+  printApercuPlanifie();
+}
+function printPhotoCocher(id, oui) {
+  const cb = [...document.querySelectorAll('.print-it-ph')].find(x => x.value === id);
+  if (cb) cb.checked = oui;
+}
+function printPhotoAjout(id) {
+  if (!id) return;
+  const cfg = printCfg('trifold');
+  if (!cfg.photosPlats.includes(id)) cfg.photosPlats.push(id);
+  printPhotoCocher(id, true);
+  printEtapesOuv.add('photos');
+  renderPrintCouv(); printApercuPlanifie();
+}
+function printPhotoRetirer(id) {
+  const cfg = printCfg('trifold');
+  cfg.photosPlats = cfg.photosPlats.filter(x => x !== id);
+  delete cfg.photoPlace[id];
+  printPhotoCocher(id, false);
+  renderPrintCouv(); printApercuPlanifie();
+}
+function printPhotoPlace(id, cat) {
+  const cfg = printCfg('trifold');
+  if (cat) cfg.photoPlace[id] = cat; else delete cfg.photoPlace[id];
+  printApercuPlanifie();
+}
+function printCartePhotos(cfg) {
+  const nomIt = it => printNettoie((it.name && it.name.fr) || '');
+  const nomCat = c => printNettoie((c.name && c.name.fr) || c.id);
+  const ordre = printOrdonner(cfg, printCats(cfg.source)).filter(c => !(cfg.exCats || []).includes(c.id));
+  const bu = cfg.bulle || {};
+  const dansBulle = bu.actif ? (bu.plats || []).filter(Boolean) : [];
+  const ids = [...new Set((cfg.photosPlats || []).concat(dansBulle))];
+  const its = ids.map(id => items.find(it => it.id === id)).filter(it => it && !it.archived && printPhotoUrl(cfg, it));
+  const ligne = it => {
+    const enBulle = dansBulle.includes(it.id), enVolet = (cfg.photosPlats || []).includes(it.id) && !enBulle;
+    const c = cfg.cadrages[it.id] || {};
+    const idJs = printEsc(JSON.stringify(it.id));
+    const b = (lbl, t, dx, dy, dz) => `<button type="button" title="${t}" onclick="printCadrer(${idJs},${dx},${dy},${dz})">${lbl}</button>`;
+    return `<div class="pr-ph-ligne">
+      <div class="pr-md" data-id="${printEsc(it.id)}"><img src="${printEsc(printPhotoUrl(cfg, it))}" alt="" style="${printCadStyle(c)}"></div>
+      <div class="pr-ph-ctl"><b>${printEsc(nomIt(it))}</b> <span style="color:#999">${enBulle ? '· dans la bulle promo' : ''}</span>
+        <div class="pr-fleches">${b('◀', 'Déplacer la photo vers la gauche', -10, 0, 0)}${b('▶', 'Déplacer la photo vers la droite', 10, 0, 0)}${b('▲', 'Déplacer la photo vers le haut', 0, -10, 0)}${b('▼', 'Déplacer la photo vers le bas', 0, 10, 0)}${b('−', 'Dézoomer', 0, 0, -0.15)}${b('+', 'Zoomer', 0, 0, 0.15)}${b('⟲', 'Recentrer', 0, 0, 0)}
+          <span id="prZoom_${printEsc(it.id)}" style="align-self:center;color:#999;font-size:0.68rem;">× ${String(c.z || 1).replace('.', ',')}</span></div>
+        ${enVolet ? `<div style="display:flex;gap:0.3rem;align-items:center;flex-wrap:wrap;">
+          <select class="cat-select" style="font-size:0.74rem;flex:1 1 10rem;margin:0;" onchange="printPhotoPlace(${idJs},this.value)">
+            <option value="">Sous sa catégorie (automatique)</option>
+            ${ordre.map(cc => `<option value="${printEsc(cc.id)}" ${cfg.photoPlace[it.id] === cc.id ? 'selected' : ''}>Sous « ${printEsc(nomCat(cc))} »</option>`).join('')}
+          </select>
+          <button type="button" class="aic-btn delete" style="flex:none;" onclick="printPhotoRetirer(${idJs})">✕ Retirer</button></div>` : ''}
+      </div></div>`;
+  };
+  const dispo = items.filter(it => !it.archived && !ids.includes(it.id) && printPhotoUrl(cfg, it));
+  const parCat = ordre.map(cc => ({cc, l: dispo.filter(it => it.cat === cc.id)})).filter(x => x.l.length);
+  const corps = (its.length ? its.map(ligne).join('') : '<p class="pr-intro" style="color:#999">Aucune photo pour l\'instant.</p>')
+    + `<label class="admin-label" style="margin-top:0.6rem;">➕ Ajouter la photo d'un plat</label>
+      <select class="cat-select" style="font-size:0.8rem;" onchange="printPhotoAjout(this.value)">
+        <option value="">— choisir un plat —</option>
+        ${parCat.map(x => `<optgroup label="${printEsc(nomCat(x.cc))}">${x.l.map(it => `<option value="${printEsc(it.id)}">${printEsc(nomIt(it))}</option>`).join('')}</optgroup>`).join('')}
+      </select>
+      <p class="pr-aide">Les médaillons se placent sous la catégorie choisie quand il y a la place ; sinon ils rapetissent (jusqu'à 16,5 mm, puis sans légende), et en dernier recours, en mode automatique, ils vont dans le volet qui a le plus de place. Avec un emplacement choisi, une photo sans place n'est pas imprimée (un message le dit sous l'aperçu). Une photo en largeur ne monte et ne descend qu'une fois zoomée.</p>`;
+  return printEtape('photos', 4, '📸 Photos et médaillons', its.length + ' photo' + (its.length > 1 ? 's' : ''), corps,
+    'Pour chaque photo : flèches pour la déplacer dans le rond, + / − pour zoomer, et l\'endroit du flyer où la mettre. Les photos de la bulle promo se cadrent ici aussi.');
+}
+
 // ── Flyer : couverture (première page) et dos ──
 function renderPrintCouv() {
   const box = document.getElementById('printCouvBox');
   if (!box) return;
   const fmt = printFmtAffiche || printFmt();
-  if (fmt !== 'trifold') { box.innerHTML = ''; return; }
+  if (fmt !== 'trifold') { box.innerHTML = ''; printOrdreEtapes(); return; }
   const cfg = printCfg(fmt);
   const cv = cfg.couv, ds = cfg.dos;
   const cb = (zone, k, lbl, o, style) => `<label class="pr-opt"${style ? ` style="${style}"` : ''}><input type="checkbox" ${o[k] ? 'checked' : ''} onchange="printCouvSet('${zone}','${k}',this.checked)"> ${lbl}</label>`;
@@ -6489,12 +6642,11 @@ function renderPrintCouv() {
     const url = String((currentDesign || {})['print_qr_' + q.key] || '').trim();
     return `<label class="pr-opt" style="margin-left:1.4rem;"><input type="checkbox" ${ds.qrsTypes.includes(q.key) ? 'checked' : ''} onchange="printDosQrType('${q.key}',this.checked)"> ${printEsc(q.label)}${url ? '' : ' <span style="color:#B91C1C">(pas de lien)</span>'}</label>`;
   }).join('');
-  box.innerHTML = `<div class="pr-card">
-      <div class="pr-card-hd"><b>Couverture du flyer (première page)</b></div>
+  box.innerHTML = printEtape('couv', 1, '🏠 Couverture', 'première page', `
       ${cb('couv', 'logo', 'Logo', cv)}
       ${cb('couv', 'nom', 'Nom de l\'enseigne', cv)}
       ${cb('couv', 'slogan', 'Accroche (rubrique « Enseigne et textes »)', cv)}
-      ${cb('couv', 'photo', 'Photo (rubrique « Photo »)' + (cfg.photo ? '' : ' — <span style="color:#B91C1C">aucune photo choisie</span>'), cv)}
+      ${cb('couv', 'photo', 'Photo (rubrique « Photo de couverture »)' + (cfg.photo ? '' : ' — <span style="color:#B91C1C">aucune photo choisie</span>'), cv)}
       <div style="margin:-0.2rem 0 0.5rem 1.4rem;">
         <select class="cat-select" style="font-size:0.8rem;" onchange="printCouvSet('couv','photoStyle',this.value)">
           <option value="cadre" ${cv.photoStyle !== 'fond' ? 'selected' : ''}>Photo encadrée</option>
@@ -6513,10 +6665,12 @@ function renderPrintCouv() {
       <label class="admin-label">Carte et tarifs valables jusqu'au ${petit('(en haut à droite de la couverture ; vide = mention non imprimée)')}</label>
       <input type="date" class="admin-input" value="${printEsc(cv.validite || '')}" onchange="printCouvSet('couv','validite',this.value)">
       ${txt('label', 'Texte en bas de la couverture', printSrc(cfg.source).couv, 60)}
-      <p class="pr-aide" style="margin-top:0.3rem;">Vide = « ${printEsc(printSrc(cfg.source).couv)} ». Les restaurants affichés sont ceux cochés dans « Contenu à afficher ». Tout se réduit automatiquement pour tenir sur la couverture, sauf les QR codes qui gardent leur taille.</p>
-    </div>
-    <div class="pr-card">
-      <div class="pr-card-hd"><b>Dos du flyer</b></div>
+      <p class="pr-aide" style="margin-top:0.3rem;">Vide = « ${printEsc(printSrc(cfg.source).couv)} ». Les restaurants affichés sont ceux cochés dans « Contenu à afficher ». Tout se réduit automatiquement pour tenir sur la couverture, sauf les QR codes qui gardent leur taille.</p>`,
+      'Ce qui s\'imprime sur la première page. La bulle promo et la photo ont leur propre rubrique.')
+    + printCarteSupplBulle(cfg, 'bulle')
+    + printCartePhotos(cfg)
+    + printCarteSupplBulle(cfg, 'suppl')
+    + printEtape('dos', 7, '🔙 Dos du flyer', ds.carte ? '5e volet de la carte' : 'infos et QR codes', `
       ${cb('dos', 'carte', '<b>Le dos est un 5e volet de la carte</b> (lu après le rabat ; la mention de bas de page y reste)', ds)}
       ${ds.carte ? cb('dos', 'marque', 'Logo et réseaux sociaux en bas du dos, s\'il reste de la place', ds) + '<p class="pr-aide">Pour y mettre une catégorie précise (ex. les panuozzos), placez-la en dernier avec les flèches et cochez « Commence un nouveau volet ». Les photos d\'une catégorie se placent sous elle quand il y a la place.</p>' : `
       ${cb('dos', 'etabs', 'Adresses et téléphones des restaurants', ds)}
@@ -6526,25 +6680,21 @@ function renderPrintCouv() {
       <textarea class="admin-input" rows="4" maxlength="400" style="resize:vertical;" placeholder="ex. Pâte maturée 4 jours&#10;Ouvert 7j/7&#10;Deux restaurants" oninput="printFlyerSet('args',this.value)">${printEsc(cfg.args || '')}</textarea>
       ${cb('dos', 'qrs', 'QR codes généraux :', ds)}
       ${typesDos}
-      ${cb('dos', 'mention', 'Mention en bas de page', ds)}`}
-    </div>
-    ${printCarteSupplBulle(cfg)}
-    <div class="pr-card">
-      <div class="pr-card-hd"><b>Plats mis en valeur et fichier pour l'imprimeur</b></div>
-      <p class="pr-aide">Dans « Contenu à afficher », touchez une catégorie : chaque plat peut recevoir une mention (Nouveauté, Végétarien, Exclusivité d'un restaurant…, ${PRINT_MENTIONS_MAX} au plus sur le flyer) et sa photo. Les photos se placent toutes seules dans la place libre des volets, sans être déformées.</p>
+      ${cb('dos', 'mention', 'Mention en bas de page', ds)}`}`)
+    + printEtape('imprimeur', 8, '🖨️ Fichier pour l\'imprimeur', cfg.bleed ? 'fonds perdus 3 mm' : 'sans fonds perdus', `
       <label class="pr-opt"><input type="checkbox" ${cfg.bleed ? 'checked' : ''} onchange="printFlyerSet('bleed',this.checked)"> <b>Fonds perdus de 3 mm</b> (fichier de 450 × 216 mm, coupé à 444 × 210 mm)</label>
-      <p class="pr-aide">À cocher si l'imprimeur demande des fonds perdus (la plupart des imprimeurs en ligne : 3 mm, sans traits de coupe). Dans l'aperçu, le pointillé rouge montre la coupe ; il n'est pas imprimé.</p>
-    </div>`;
+      <p class="pr-aide">À cocher si l'imprimeur demande des fonds perdus (la plupart des imprimeurs en ligne : 3 mm, sans traits de coupe). Dans l'aperçu, le pointillé rouge montre la coupe ; il n'est pas imprimé.</p>`);
+  printOrdreEtapes();
 }
 function printCouvSet(zone, k, v) {
   const cfg = printCfg(printFmtAffiche || printFmt());
   if (!cfg[zone]) return;
   cfg[zone][k] = v;
-  if (k === 'photo' || k === 'qrsResto' || k === 'carte' || ((zone === 'suppl' || zone === 'bulle') && ['actif', 'cat', 'source', 'casse'].includes(k))) renderPrintCouv();
+  if (k === 'photo' || k === 'qrsResto' || k === 'carte' || ((zone === 'suppl' || zone === 'bulle') && ['actif', 'cat', 'source', 'casse', 'place'].includes(k))) renderPrintCouv();
   printApercuPlanifie();
 }
 // ── Flyer (01/12/2026) : encart des suppléments et bulle promo ──
-function printCarteSupplBulle(cfg) {
+function printCarteSupplBulle(cfg, quoi) {
   const sp = cfg.suppl, bu = cfg.bulle;
   const petit = t => `<span style="font-size:0.65rem;color:#aaa;">${t}</span>`;
   const cbZ = (zone, k, lbl, o) => `<label class="pr-opt"><input type="checkbox" ${o[k] ? 'checked' : ''} onchange="printCouvSet('${zone}','${k}',this.checked)"> ${lbl}</label>`;
@@ -6557,9 +6707,7 @@ function printCarteSupplBulle(cfg) {
   const exS = new Set(sp.ex || []);
   const artS = catS ? items.filter(it => it.cat === catS.id && !it.archived) : [];
   const ordre = printOrdonner(cfg, printCats(cfg.source)).filter(c => !(cfg.exCats || []).includes(c.id));
-  let htmlS = `<div class="pr-card">
-      <div class="pr-card-hd"><b>Encart des suppléments</b></div>
-      ${cbZ('suppl', 'actif', 'Imprimer la liste des suppléments dans un encadré', sp)}`;
+  let htmlS = `${cbZ('suppl', 'actif', 'Imprimer la liste des suppléments dans un encadré', sp)}`;
   const hibDispo = typeof HIB_SYNC_URL !== 'undefined' && !!HIB_SYNC_URL;
   if (sp.actif && hibDispo) {
     htmlS += `<label class="admin-label">Liste des suppléments</label>
@@ -6611,7 +6759,6 @@ function printCarteSupplBulle(cfg) {
       </select>
       <p class="pr-aide">« Après une catégorie » : l'encart fait partie de la carte, sa place est toujours réservée. « Place libre » : il n'est imprimé que s'il reste de la place.</p>`;
   }
-  htmlS += '</div>';
   // Bulle promo
   const avecPhoto = items.filter(it => !it.archived && (it.photo || (cfg.photosFlyer || {})[it.id]));
   const parCat = actives.map(c => ({c, its: avecPhoto.filter(it => it.cat === c.id)})).filter(x => x.its.length);
@@ -6619,9 +6766,7 @@ function printCarteSupplBulle(cfg) {
         <option value="">${i ? '— aucun —' : '— choisir un plat —'}</option>
         ${parCat.map(x => `<optgroup label="${printEsc(nomCat(x.c))}">${x.its.map(it => `<option value="${printEsc(it.id)}" ${bu.plats[i] === it.id ? 'selected' : ''}>${printEsc(printNettoie((it.name && it.name.fr) || ''))}</option>`).join('')}</optgroup>`).join('')}
       </select>`;
-  let htmlB = `<div class="pr-card">
-      <div class="pr-card-hd"><b>Bulle promo</b></div>
-      ${cbZ('bulle', 'actif', 'Imprimer une bulle promo (texte personnalisé + photos de plats)', bu)}`;
+  let htmlB = `${cbZ('bulle', 'actif', 'Imprimer une bulle promo (texte personnalisé + photos de plats)', bu)}`;
   if (bu.actif) {
     htmlB += txtZ('bulle', bu, 'texte', 'Texte de la bulle', 'ex. Craquez pour nos desserts maison !', 60)
       + txtZ('bulle', bu, 'note', 'Petite ligne ' + petit('(facultatif, ex. « dès 7 € »)'), '', 70)
@@ -6637,9 +6782,18 @@ function printCarteSupplBulle(cfg) {
       <select class="cat-select" style="font-size:0.8rem;" onchange="printCouvSet('bulle','couleur',this.value)">
         ${[['doux', 'Rouge adouci'], ['vert', 'Vert du site'], ['brun', 'Brun du site'], ['rouge', 'Rouge du site']].map(([k, l]) => `<option value="${k}" ${(bu.couleur || 'doux') === k ? 'selected' : ''}>${l}</option>`).join('')}
       </select>
+      ${bu.place === 'coin' ? `<label class="admin-label">Taille du rond : <span id="prBuR">${bu.tailleRond || 100} %</span></label>
+      <input type="range" min="70" max="140" step="5" value="${bu.tailleRond || 100}" style="width:100%;" oninput="document.getElementById('prBuR').textContent=this.value+' %';printCouvSet('bulle','tailleRond',+this.value)">` : ''}
+      <label class="admin-label">Taille des photos : <span id="prBuP">${bu.taillePhoto || 100} %</span></label>
+      <input type="range" min="60" max="180" step="10" value="${bu.taillePhoto || 100}" style="width:100%;" oninput="document.getElementById('prBuP').textContent=this.value+' %';printCouvSet('bulle','taillePhoto',+this.value)">
+      <p class="pr-intro" style="margin-top:0.4rem;">Pour recentrer ou zoomer une photo de la bulle : rubrique « 📸 Photos et médaillons ».</p>
       <p class="pr-aide">Dans la carte, la bulle passe avant les photos de plats ; s'il ne reste pas assez de place, un message le signale. Les plats de la bulle ne sont pas répétés dans les photos des volets.</p>`;
   }
-  htmlB += '</div>';
+  const lieuB = {carte: 'dans la carte', couv: 'sur la photo', coin: 'coin de la couverture'}[bu.place] || 'dans la carte';
+  if (quoi === 'bulle') return printEtape('bulle', 3, '💬 Bulle promo', bu.actif ? lieuB : 'désactivée', htmlB,
+    'Texte, photos et taille de la bulle (ex. l\'offre calzone au Nutella).');
+  if (quoi === 'suppl') return printEtape('suppl', 6, '➕ Suppléments', sp.actif ? (sp.apres ? 'après une catégorie' : 'sous les médaillons') : 'non imprimés', htmlS,
+    'L\'encadré des suppléments payants, imprimé sous les médaillons de son volet.');
   return htmlS + htmlB;
 }
 // Catégorie de l'encart : celle choisie, sinon celle cochée « liste de suppléments » (écran Menu)
@@ -7115,8 +7269,10 @@ async function savePrintSettings() {
 // ── Flyer (30/11/2026) : mentions des plats, lien suivi, données propres au dépliant ──
 // Mentions proposées (une au plus par plat, choisie à la main = validée) ; « Exclusivité » : une par restaurant.
 const PRINT_MENTIONS = [
-  {k:'nouveau', l:'Nouveauté'}, {k:'best', l:'Best-seller'}, {k:'signature', l:'Signature'}, {k:'coeur', l:'Coup de cœur'},
-  {k:'vege', l:'Végétarien', v:true}, {k:'epice', l:'Épicé'}, {k:'maison', l:'Fait maison', v:true}
+  // 05/12/2026 : une couleur par mention (avant : toutes rouges, sauf les « vertes ») — c = couleur de la pastille
+  {k:'nouveau', l:'Nouveauté', c:'#1F6E8C'}, {k:'best', l:'Best-seller', c:'#B7791F'}, {k:'signature', l:'Signature', c:'#3D2B1F'},
+  {k:'coeur', l:'Coup de cœur', c:'#C2185B'}, {k:'vege', l:'Végétarien', v:true, c:'#4F7A3A'}, {k:'epice', l:'Épicé', c:'#D9480F'},
+  {k:'maison', l:'Fait maison', v:true, c:'#8B5E34'}
 ];
 const PRINT_MENTIONS_MAX = 8; // au-delà, les mentions ne se remarquent plus : les suivantes ne sont pas imprimées
 function printMentionsDispo() {
@@ -7125,7 +7281,7 @@ function printMentionsDispo() {
 function printBadge(cfg, id) {
   const k = cfg && cfg.badges && cfg.badges[id];
   const m = k ? printMentionsDispo().find(x => x.k === k) : null;
-  return m ? {badge:m.l, badgeV:!!m.v} : {badge:'', badgeV:false};
+  return m ? {badge:m.l, badgeV:!!m.v, badgeC:m.c || ''} : {badge:'', badgeV:false, badgeC:''};
 }
 // Lien de commande suivi : utm_source=flyer, utm_medium=print, utm_campaign=<restaurant> (lu par Google Analytics) ;
 // un lien qui a déjà ses propres paramètres utm n'est pas modifié.
@@ -7186,7 +7342,7 @@ function printDonneesFlyer(cfg, sections) {
   sections.forEach(sec => sec.groups.forEach(g => g.items.forEach(it => {
     if (!it.badge) return;
     nMentions++;
-    if (nMentions > PRINT_MENTIONS_MAX) { it.badge = ''; it.badgeV = false; }
+    if (nMentions > PRINT_MENTIONS_MAX) { it.badge = ''; it.badgeV = false; it.badgeC = ''; }
   })));
   if (nMentions > PRINT_MENTIONS_MAX) ctrl.push('ℹ️ ' + nMentions + ' plats ont une mention : seules les ' + PRINT_MENTIONS_MAX + ' premières sont imprimées (trop de mentions ne se remarquent plus).');
   // Photos des plats choisis (placées dans la place libre des volets)
@@ -7194,7 +7350,9 @@ function printDonneesFlyer(cfg, sections) {
   const phFlyer = cfg.photosFlyer || {};
   const lienPhoto = p => { try { return new URL(p, location.href).href; } catch(e) { return p; } };
   const phBase = it => (cfg.source === 'emporter' && it.photoEmporter) || it.photo; // 04/12/2026 : photo à emporter
-  const photoDe = it => ({nom: printNettoie((it.name && it.name.fr) || ''), cat: it.cat, photo: phFlyer[it.id] ? lienPhoto(phFlyer[it.id]) : cld(phBase(it), 900)});
+  const cadDe = id => { const c = (cfg.cadrages || {})[id]; return c ? {x: +c.x || 50, y: +c.y || 50, z: Math.min(3, Math.max(1, +c.z || 1))} : null; };
+  const photoDe = it => ({id: it.id, nom: printNettoie((it.name && it.name.fr) || ''), cat: (cfg.photoPlace || {})[it.id] || it.cat, fixe: !!(cfg.photoPlace || {})[it.id], cad: cadDe(it.id),
+                          photo: phFlyer[it.id] ? lienPhoto(phFlyer[it.id]) : cld(phBase(it), 900)});
   const avecSaPhoto = it => it && !it.archived && (phFlyer[it.id] || phBase(it));
   // Bulle promo (01/12/2026) : ses plats ne sont pas répétés dans les photos des volets
   let bulle = null;
@@ -7206,7 +7364,9 @@ function printDonneesFlyer(cfg, sections) {
     else {
       const ids = new Set(sections.map(x => x.id));
       const p1 = plats.find(it => ids.has(it.cat));
+      const pct = (v, a, b) => Math.min(b, Math.max(a, +v || 100)) / 100;
       bulle = {texte, note: String(bu.note || '').trim(), place: ['couv', 'coin'].includes(bu.place) ? bu.place : 'carte', couleur: bu.couleur || 'doux',
+               kRond: pct(bu.tailleRond, 70, 140), kPhoto: pct(bu.taillePhoto, 60, 180),
                cat: p1 ? p1.cat : '', photos: plats.map(photoDe), ids: plats.map(it => it.id)};
     }
   }
@@ -7308,7 +7468,7 @@ function printFusionner(cfg, lst) {
     const memePrix = new Set(g.membres.map(m => String(m.price || '').replace(/\s+/g, ''))).size === 1;
     return {id: g.membres[0].id, name: g.nom, desc: descs.join(' · '),
             price: memePrix ? g.membres[0].price : g.membres.map((m, i) => (libelle(m, i) + ' ' + m.price).trim()).join('  ·  '),
-            badge: avecBadge.badge || '', badgeV: !!avecBadge.badgeV};
+            badge: avecBadge.badge || '', badgeV: !!avecBadge.badgeV, badgeC: avecBadge.badgeC || ''};
   });
 }
 function printSections(cfg) {
@@ -7538,7 +7698,7 @@ function printEngine() {
   *{box-sizing:border-box;margin:0;padding:0}
   html,body{background:#d9d4cc}
   html{-webkit-text-size-adjust:100%;text-size-adjust:100%} /* iPhone : pas d'agrandissement automatique du texte (30/11/2026) */
-  body{-webkit-print-color-adjust:exact;print-color-adjust:exact;color:var(--texte)}
+  body{-webkit-print-color-adjust:exact;print-color-adjust:exact;color:var(--texte);font-variant-numeric:lining-nums} /* 05/12/2026 : chiffres « droits », plus lisibles */
   .bar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:#2b2420;color:#fff;font:600 13px/1.3 -apple-system,Segoe UI,Roboto,sans-serif}
   .bar.mini{position:static;padding:6px 10px;font-size:11px}
   .bar button{font:inherit;border:0;border-radius:8px;padding:9px 14px;cursor:pointer;background:var(--rouge);color:#fff}
@@ -7695,16 +7855,20 @@ function printEngine() {
   .fl-vol{display:flex;flex-direction:column}
   .grp{display:flow-root}
   /* Photos de plats en médaillons ronds (recadrées, jamais déformées), jusqu'à 3 par ligne */
-  .fl-ph{display:flex;justify-content:center;gap:6mm}
-  .fl-ph figure{flex:0 0 30mm;min-width:0;margin:0}
-  .fl-ph img{display:block;width:30mm;height:30mm;border-radius:50%;object-fit:cover;background:#fff;border:.45mm solid var(--rouge);padding:.9mm}
+  .fl-ph{display:flex;justify-content:center;gap:calc(6mm * var(--mf,1))}
+  .fl-ph figure{flex:0 0 calc(30mm * var(--mf,1));min-width:0;margin:0}
+  /* 05/12/2026 : médaillon = rond (bordure) + photo cadrée à l'intérieur (déplacée / zoomée, réglage « Photos et médaillons ») */
+  .rd{display:block;border-radius:50%;background:#fff;box-sizing:border-box}
+  .rd>span{display:block;width:100%;height:100%;border-radius:50%;overflow:hidden;-webkit-mask-image:-webkit-radial-gradient(white,black)}
+  .rd img{display:block;width:100%;height:100%;object-fit:cover}
+  .fl-ph .rd{width:calc(30mm * var(--mf,1));height:calc(30mm * var(--mf,1));border:.45mm solid var(--rouge);padding:.9mm}
   .fl-marque{display:flex;flex-direction:column;align-items:center;gap:2mm}
   .fl-marque img{display:block;max-width:34mm;max-height:16mm;object-fit:contain}
   .fl-marque .rs{display:flex;justify-content:center;gap:6mm;font-family:var(--fi);font-size:8pt;font-weight:600;color:var(--texte)}
   .fl-marque .rs span{display:flex;align-items:center;gap:1.6mm}
   .fl-marque .rs i{display:inline-flex;width:5.2mm;height:5.2mm;padding:1mm;border-radius:50%;background:var(--rouge)}
   .fl-marque .rs i svg{width:100%;height:100%}
-  .fl-ph figcaption{font-family:var(--fi);font-weight:700;font-size:6.5pt;letter-spacing:.08em;text-transform:uppercase;color:var(--texte);text-align:center;margin-top:1.4mm;line-height:1.25}
+  .fl-ph figcaption{font-family:var(--fi);font-weight:700;font-size:calc(6.5pt * max(var(--mf,1), .85));letter-spacing:.08em;text-transform:uppercase;color:var(--texte);text-align:center;margin-top:calc(1.4mm * var(--mf,1));line-height:1.2}
   .fl-promo{margin-top:calc(4mm * var(--c));background:var(--rouge);color:#fff;padding:calc(2.4mm * var(--c)) calc(5mm * var(--c));max-width:100%}
   .fl-promo b{display:block;font-family:var(--ft);font-weight:600;font-size:calc(15pt * var(--c));line-height:1.15}
   .fl-promo span{display:block;font-family:var(--fi);font-size:max(6.5pt,calc(7pt * var(--c)));margin-top:calc(.8mm * var(--c))}
@@ -7726,7 +7890,7 @@ function printEngine() {
   .cover .encart{position:relative;flex:1 1 auto;min-height:calc(78mm * var(--c));height:auto;max-height:150mm}
   .cover.avec-infos .encart{height:auto;min-height:calc(58mm * var(--c))}
   /* Encart des suppléments (taille liée au texte de la carte, avec des minimums lisibles) */
-  .fl-sup{margin:calc(3mm * var(--s)) 0 calc(1mm * var(--s));border:.35mm solid var(--rouge);border-radius:2mm;background:#fff;padding:calc(2.2mm * var(--s)) calc(3.5mm * var(--s)) calc(2mm * var(--s))}
+  .fl-sup{margin:calc(1.5mm * var(--s)) 0 0;border:.35mm solid var(--rouge);border-radius:2mm;background:#fff;padding:calc(1.8mm * var(--s)) calc(3mm * var(--s)) calc(1.5mm * var(--s))} /* 05/12/2026 : plus compact (place pour les médaillons) */
   .fl-sup .t{font-family:var(--ft);font-style:italic;font-weight:600;font-size:max(11pt,calc(15pt * var(--s)));color:var(--rouge);text-align:center;line-height:1.15}
   .fl-sup .nt{font-family:var(--fi);font-size:max(7pt,calc(8pt * var(--s)));color:var(--brun);text-align:center;margin-top:.6mm}
   .fl-sup .gs{margin-top:calc(1.4mm * var(--s))}
@@ -7737,8 +7901,8 @@ function printEngine() {
   /* Bulle promo : photos rondes + bulle rouge dont la pointe vise les photos */
   .fl-bulle{display:flex;align-items:center;justify-content:center;gap:calc(5mm * var(--s));margin:calc(3.5mm * var(--s)) 0 calc(1mm * var(--s))}
   .fl-bulle .ph{display:flex;gap:calc(2.5mm * var(--s));flex:none}
-  .fl-bulle figure{margin:0;width:max(19mm,calc(26mm * var(--s)));text-align:center}
-  .fl-bulle figure img{display:block;width:100%;aspect-ratio:1;border-radius:50%;object-fit:cover;background:#fff;border:.45mm solid var(--rouge);padding:.8mm}
+  .fl-bulle figure{margin:0;width:calc(max(19mm,calc(26mm * var(--s))) * var(--kp,1));text-align:center}
+  .fl-bulle figure .rd{width:100%;aspect-ratio:1;border:.45mm solid var(--rouge);padding:.8mm}
   .fl-bulle figcaption{font-family:var(--fi);font-weight:700;font-size:max(6pt,calc(6.5pt * var(--s)));letter-spacing:.06em;text-transform:uppercase;color:var(--texte);margin-top:1.2mm;line-height:1.2}
   /* 01/12/2026 : vraie bulle (ovale), texte serré, couleur au choix (--bc) */
   .fl-bulle .bu{position:relative;flex:0 1 auto;min-width:0;max-width:50mm;background:var(--bc,var(--rouge));color:#fff;border-radius:50%;padding:calc(4.5mm * var(--s)) calc(6.5mm * var(--s));text-align:center}
@@ -7746,13 +7910,14 @@ function printEngine() {
   .fl-bulle .bu b{display:block;font-family:var(--ft);font-style:italic;font-weight:600;font-size:max(10pt,calc(13pt * var(--s)));line-height:1.02;letter-spacing:-.01em}
   .fl-bulle .bu span{display:block;font-family:var(--fi);font-weight:600;font-size:max(6.5pt,calc(7pt * var(--s)));line-height:1.15;margin-top:.8mm;opacity:.95}
   /* Bulle dans le coin en haut à gauche de la couverture : autocollant rond, légèrement penché, photos en médaillons */
-  .fl-coin{position:absolute;z-index:5;width:33mm;height:33mm;transform:rotate(-8deg)}
-  .fl-coin .rond{position:absolute;inset:0;border-radius:50%;background:var(--bc,var(--rouge));color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:3.5mm;box-shadow:0 .6mm 1.8mm rgba(0,0,0,.25);border:.6mm solid #fff;outline:.3mm solid var(--bc,var(--rouge))}
-  .fl-coin .rond b{font-family:var(--ft);font-style:italic;font-weight:600;font-size:calc(10.5pt * var(--f,1));line-height:1.02;letter-spacing:-.01em}
-  .fl-coin .rond span{font-family:var(--fi);font-weight:600;font-size:calc(6pt * var(--f,1));line-height:1.15;margin-top:.8mm}
-  .fl-coin .ph{position:absolute;left:4mm;top:29mm;display:flex;transform:rotate(8deg)}
-  .fl-coin .ph img{display:block;width:13mm;height:13mm;border-radius:50%;object-fit:cover;border:.6mm solid #fff;box-shadow:0 .5mm 1.4mm rgba(0,0,0,.3);background:#fff}
-  .fl-coin .ph img + img{margin-left:-3.5mm}
+  /* 05/12/2026 : taille du rond (--kr) et des photos (--kp) réglables ; photos plus grandes par défaut (19 mm au lieu de 13) */
+  .fl-coin{position:absolute;z-index:5;width:calc(33mm * var(--kr,1));height:calc(33mm * var(--kr,1));transform:rotate(-8deg)}
+  .fl-coin .rond{position:absolute;inset:0;border-radius:50%;background:var(--bc,var(--rouge));color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:calc(3.5mm * var(--kr,1));box-shadow:0 .6mm 1.8mm rgba(0,0,0,.25);border:.6mm solid #fff;outline:.3mm solid var(--bc,var(--rouge))}
+  .fl-coin .rond b{font-family:var(--ft);font-style:italic;font-weight:600;font-size:calc(10.5pt * var(--f,1) * var(--kr,1));line-height:1.02;letter-spacing:-.01em}
+  .fl-coin .rond span{font-family:var(--fi);font-weight:600;font-size:calc(6pt * var(--f,1) * var(--kr,1));line-height:1.15;margin-top:.8mm}
+  .fl-coin .ph{position:absolute;left:calc(2mm * var(--kr,1));top:calc(27mm * var(--kr,1));display:flex;transform:rotate(8deg)}
+  .fl-coin .ph .rd{width:calc(19mm * var(--kp,1));height:calc(19mm * var(--kp,1));border:.6mm solid #fff;box-shadow:0 .5mm 1.4mm rgba(0,0,0,.3)}
+  .fl-coin .ph .rd + .rd{margin-left:calc(-4.5mm * var(--kp,1))}
   .etab .sv{font-family:var(--fi);font-weight:600;font-size:calc(6.5pt * var(--u));letter-spacing:.1em;text-transform:uppercase;color:var(--vert);margin-top:calc(.5mm * var(--u))}
   .fl-qr .sv{font-weight:600;font-size:max(6pt,calc(6.5pt * var(--c)));letter-spacing:.08em;text-transform:uppercase;color:var(--vert);margin:.2mm 0 .5mm}
   .fl-haut.droite .fl-date{margin-left:0}
@@ -7808,7 +7973,7 @@ function printEngine() {
         if (vol) { t = t.slice(0, vol.index); clair.unshift(vol[1]); }
         return `<span class="n">${esc(t.trim())}</span>${clair.length ? `<span class="dq">${esc(clair.join(' '))}</span>` : ''}`;
       };
-      const itHtml = it => `<div class="b-it"><div class="r">${nomHtml(it.name)}${court && it.desc ? `<span class="dq">${esc(it.desc)}</span>` : ''}${it.badge ? `<span class="bdg${it.badgeV ? ' v' : ''}">${esc(it.badge)}</span>` : ''}<span class="dots"></span><span class="p">${esc(it.price)}</span></div>${it.desc && !court ? `<div class="d">${esc(it.desc)}</div>` : ''}</div>`;
+      const itHtml = it => `<div class="b-it"><div class="r">${nomHtml(it.name)}${court && it.desc ? `<span class="dq">${esc(it.desc)}</span>` : ''}${it.badge ? `<span class="bdg${it.badgeV ? ' v' : ''}"${/^#[0-9a-f]{6}$/i.test(it.badgeC || '') ? ` style="background:${it.badgeC}"` : ''}>${esc(it.badge)}</span>` : ''}<span class="dots"></span><span class="p">${esc(it.price)}</span></div>${it.desc && !court ? `<div class="d">${esc(it.desc)}</div>` : ''}</div>`;
       // Lignes très courtes (bières…) : 2 colonnes pour gagner de la place
       const duo = court && gr.items.length >= 2 && gr.items.every(it => (String(it.name).length + String(it.desc || '').length + String(it.price || '').length) <= 30);
       if (duo) out.push({keep:false, html:`<div class="b-duo b-court">${gr.items.map(itHtml).join('')}</div>`});
@@ -7827,6 +7992,12 @@ function printEngine() {
   }
 
   // Flyer (01/12/2026) : encart des suppléments et bulle promo
+  // 05/12/2026 : médaillon rond dont la photo est cadrée (cad = {x, y, z} : point de la photo au centre, zoom)
+  const rondImg = p => {
+    const c = p.cad || {}, x = c.x != null ? c.x : 50, y = c.y != null ? c.y : 50, z = c.z || 1;
+    const st = `object-position:${x}% ${y}%` + (z > 1 ? `;transform:scale(${z});transform-origin:${x}% ${y}%` : '');
+    return `<span class="rd"><span><img src="${esc(p.photo)}" alt="" style="${st}"></span></span>`;
+  };
   const supplHtml = () => {
     const S = D.suppl;
     return `<div class="fl-sup"><div class="t">${esc(S.titre)}</div>${S.note ? `<div class="nt">${esc(S.note)}</div>` : ''}`
@@ -7836,9 +8007,9 @@ function printEngine() {
   };
   const bulleHtml = (cls, style) => {
     const Bu = D.bulle;
-    const ph = Bu.photos.length ? `<div class="ph">${Bu.photos.map(p => `<figure><img src="${esc(p.photo)}" alt=""><figcaption>${esc(p.nom)}</figcaption></figure>`).join('')}</div>` : '';
+    const ph = Bu.photos.length ? `<div class="ph">${Bu.photos.map(p => `<figure>${rondImg(p)}<figcaption>${esc(p.nom)}</figcaption></figure>`).join('')}</div>` : '';
     const bu = (Bu.texte || Bu.note) ? `<div class="bu">${Bu.texte ? `<b>${esc(Bu.texte)}</b>` : ''}${Bu.note ? `<span>${esc(Bu.note)}</span>` : ''}</div>` : '';
-    return `<div class="fl-bulle${cls ? ' ' + cls : ''}" style="--bc:${couleurBulle()};${style || ''}">${ph}${bu}</div>`;
+    return `<div class="fl-bulle${cls ? ' ' + cls : ''}" style="--bc:${couleurBulle()};--kp:${Bu.kPhoto || 1};${style || ''}">${ph}${bu}</div>`;
   };
   // Couleur de la bulle : couleurs du site, ou rouge adouci (mélangé à 30 % de blanc) — moins vif que le rouge
   function couleurBulle() {
@@ -8219,6 +8390,11 @@ function printEngine() {
         avert.push('⚠️ La carte est trop longue pour le flyer, même avec les tailles de texte minimales : décochez des catégories ou des plats, ou retirez les descriptions.');
         trouve = 0.5; tropLong = true;
       }
+      // 05/12/2026 : si des photos de plats ne trouvent pas de place, on recommence avec un texte un peu plus petit
+      // (8 % au plus) — boucle fermée après le dessin des volets
+      const avertAvantPh = avert.length, trouveMax = trouve;
+      for (let essaiPh = 0; ; essaiPh++) {
+      avert.length = avertAvantPh;
       setS(trouve);
       const hh = mesurer(colW);
       const res = placer(hh, volets(0), nvFn);
@@ -8238,6 +8414,7 @@ function printEngine() {
       const occupe = new Array(NV).fill(0);
       res.pos.forEach((x, i) => { if (x && x.p < NV) occupe[x.p] += hh[i]; });
       const ajouts = occupe.map(() => []), ajoutsFin = occupe.map(() => []);
+      const ajoutsBas = occupe.map(() => []); // 05/12/2026 : encart des suppléments, imprimé SOUS les médaillons de son volet
       const ecart = 4 * PX;
       const libreDe = v => cap - occupe[v] - (occupe[v] ? ecart : 0);
       const poser = (v, html, fin) => {
@@ -8249,22 +8426,35 @@ function printEngine() {
       };
       // Encart des suppléments (sans catégorie choisie) puis bulle promo, avant les photos de plats : dans le volet
       // préféré s'il a la place (bulle : celui de la catégorie de son 1er plat), sinon celui qui a le plus de place libre
-      const poserOuLibre = (html, pref) => {
+      const poserOuLibre = (html, pref, liste) => {
         const he = mesurerHtml(html, colW) * PX;
         let best = (pref != null && pref >= 0 && pref < NV && libreDe(pref) >= he) ? pref : -1;
         if (best < 0) for (let v = 0; v < NV; v++) if (libreDe(v) >= he && (best < 0 || libreDe(v) > libreDe(best))) best = v;
         if (best < 0) return false;
-        ajouts[best].push(html); occupe[best] += he + (occupe[best] ? ecart : 0);
+        (liste || ajouts)[best].push(html); occupe[best] += he + (occupe[best] ? ecart : 0);
         return true;
       };
-      if (D.suppl && !supplDansCarte && !poserOuLibre(supplHtml()))
+      if (D.suppl && !supplDansCarte && !poserOuLibre(supplHtml(), null, ajoutsBas))
         avert.push('⚠️ Pas assez de place libre pour l\'encart des suppléments : choisissez « Après une catégorie » dans « Encart des suppléments », ou retirez un plat.');
       if (D.bulle && D.bulle.place === 'carte') {
         const gB = catGroupes.indexOf(D.bulle.cat);
         const xB = gB >= 0 && groups[gB].length ? res.pos[groups[gB][0]] : null;
         if (!poserOuLibre(bulleHtml(), xB ? xB.p : null)) avert.push('⚠️ Pas assez de place libre dans les volets pour la bulle promo : retirez un plat, ou mettez-la sur la couverture.');
       }
-      const rangee = lot => `<div class="fl-ph">${lot.map(p => `<figure><img src="${esc(p.photo)}" alt=""><figcaption>${esc(p.nom)}</figcaption></figure>`).join('')}</div>`;
+      // 05/12/2026 : médaillons cadrés ; f = taille (1 = 30 mm) — réduite jusqu'à 55 % (16,5 mm) pour trouver de la place
+      const rangee = (lot, f, nc) => `<div class="fl-ph"${f && f < 1 ? ` style="--mf:${f}"` : ''}>${lot.map(p => `<figure>${rondImg(p)}${nc ? '' : `<figcaption>${esc(p.nom)}</figcaption>`}</figure>`).join('')}</div>`;
+      // Une rangée de médaillons a une hauteur exacte (pas de texte qui pourrait s'allonger) : elle peut utiliser la moitié
+      // de la marge de sécurité du volet, avec un écart réduit ; en dernier recours, médaillons sans légende.
+      const TAILLES_MD = [[1], [0.85], [0.72], [0.62], [0.55], [0.55, true]];
+      const capPh = colH * PX * 0.985, ecartPh = 2 * PX;
+      const librePh = v => capPh - occupe[v] - (occupe[v] ? ecartPh : 0);
+      const poserPh = (v, html) => {
+        const he = mesurerHtml(html, colW) * PX;
+        if (librePh(v) < he) return false;
+        ajouts[v].push(html); occupe[v] += he + (occupe[v] ? ecartPh : 0);
+        return true;
+      };
+      const poserRangee = (v, lot) => { for (const [f, nc] of TAILLES_MD) if (poserPh(v, rangee(lot, f, nc))) return {f, nc}; return null; };
       // Pas de photos tant que toute la carte ne rentre pas : la place sert d'abord aux plats
       const photos = (tropLong || res.nPages > NV) ? [] : (D.photosPlats || []).filter(p => p.photo);
       let photosPlacees = 0;
@@ -8277,8 +8467,13 @@ function printEngine() {
         const l = parVolet[v];
         for (let i = 0; i < l.length; i += 3) {
           const lot = l.slice(i, i + 3);
-          if (poser(+v, rangee(lot))) { photosPlacees += lot.length; rangs.push({v:+v, i:ajouts[+v].length - 1, lot}); }
-          else reste.push(...lot);
+          const t = poserRangee(+v, lot);
+          if (t) { photosPlacees += lot.length; rangs.push({v:+v, i:ajouts[+v].length - 1, lot, f:t.f, nc:t.nc}); }
+          else {
+            // Emplacement choisi à la main (« Photos et médaillons ») : on ne l'envoie pas ailleurs, on le signale
+            lot.filter(p => p.fixe).forEach(p => avert.push('ℹ️ Pas assez de place sous la catégorie choisie pour la photo « ' + p.nom + ' » : elle n\'est pas imprimée (choisissez un autre emplacement, ou « Automatique »).'));
+            reste.push(...lot.filter(p => !p.fixe));
+          }
         }
       });
       // 01/12/2026 : les photos qui n'ont pas trouvé de place sous leur catégorie complètent d'abord une rangée déjà
@@ -8286,7 +8481,7 @@ function printEngine() {
       rangs.forEach(r => {
         if (r.lot.length >= 3 || !reste.length) return;
         while (r.lot.length < 3 && reste.length) { r.lot.push(reste.shift()); photosPlacees++; }
-        ajouts[r.v][r.i] = rangee(r.lot);
+        ajouts[r.v][r.i] = rangee(r.lot, r.f, r.nc);
       });
       // 2) logo et réseaux sociaux en bas du dos (quand le dos est un volet de carte)
       const ds0 = D.dos || {};
@@ -8296,11 +8491,15 @@ function printEngine() {
       }
       // 3) les autres photos dans les volets qui ont le plus de place
       for (let i = 0; i < reste.length; i += 3) {
-        const lot = reste.slice(i, i + 3), html = rangee(lot), he = mesurerHtml(html, colW) * PX;
-        let best = -1, lib = -1;
-        for (let v = 0; v < NV; v++) { const l = libreDe(v); if (l >= he && l > lib) { lib = l; best = v; } }
-        if (best < 0) continue;
-        ajouts[best].push(html); occupe[best] += he + (occupe[best] ? ecart : 0); photosPlacees += lot.length;
+        const lot = reste.slice(i, i + 3);
+        for (const [f, nc] of TAILLES_MD) {
+          const html = rangee(lot, f, nc), he = mesurerHtml(html, colW) * PX;
+          let best = -1, lib = -1;
+          for (let v = 0; v < NV; v++) { const l = librePh(v); if (l >= he && l > lib) { lib = l; best = v; } }
+          if (best < 0) continue;
+          ajouts[best].push(html); occupe[best] += he + (occupe[best] ? ecartPh : 0); photosPlacees += lot.length;
+          break;
+        }
       }
       if (photosPlacees < photos.length) avert.push('ℹ️ ' + (photos.length - photosPlacees) + ' photo(s) de plat n\'ont pas trouvé de place libre dans les volets et ne sont pas imprimées.');
       dessiner = (face, x0, v) => {
@@ -8311,7 +8510,7 @@ function printEngine() {
           if (grpDe[i] !== curG) { cur = []; parties.push(cur); curG = grpDe[i]; }
           cur.push(blocks[i].html);
         });
-        const morceaux = parties.map(p => `<div class="grp">${p.join('')}</div>`).concat(ajouts[v], ajoutsFin[v]);
+        const morceaux = parties.map(p => `<div class="grp">${p.join('')}</div>`).concat(ajouts[v], ajoutsBas[v], ajoutsFin[v]);
         if (!morceaux.length) return;
         const fr = frameEl(face, x0 + m + B, m + B, colW, colH);
         fr.classList.add('fl-vol');
@@ -8321,6 +8520,10 @@ function printEngine() {
         const libre = cap - utilise;
         if (morceaux.length > 1 && libre > 0) fr.style.gap = Math.min(8, libre / PX / (morceaux.length - 1)) + 'mm';
       };
+      const plancher = Math.max(0.5, trouveMax * 0.92);
+      if (photosPlacees >= photos.length || tropLong || trouve <= plancher + 1e-6 || essaiPh > 8) break;
+      trouve = Math.max(plancher, trouve - 0.015);
+      }
     }
     // (plus d'alerte « texte petit » : noms, prix et descriptions ont désormais une taille minimale, 9 pt pour les descriptions)
 
@@ -8397,9 +8600,9 @@ function printEngine() {
     if (bulleCoin) {
       const Bu = D.bulle;
       const co = document.createElement('div'); co.className = 'fl-coin';
-      co.style.cssText = `left:${B + 2 * PW + m * 0.45 - 1}mm;top:${B + m * 0.45 - 1}mm;--bc:${couleurBulle()}`;
+      co.style.cssText = `left:${B + 2 * PW + m * 0.45 - 1}mm;top:${B + m * 0.45 - 1}mm;--bc:${couleurBulle()};--kr:${Bu.kRond || 1};--kp:${Bu.kPhoto || 1}`;
       co.innerHTML = `<div class="rond">${Bu.texte ? `<b>${esc(Bu.texte)}</b>` : ''}${Bu.note ? `<span>${esc(Bu.note)}</span>` : ''}</div>`
-        + (Bu.photos.length ? `<div class="ph">${Bu.photos.slice(0, 2).map(p => `<img src="${esc(p.photo)}" alt="">`).join('')}</div>` : '');
+        + (Bu.photos.length ? `<div class="ph">${Bu.photos.slice(0, 2).map(rondImg).join('')}</div>` : '');
       ext.appendChild(co);
       // Texte trop long pour le rond : on resserre (jusqu'à 70 %)
       const rd = co.firstElementChild;
