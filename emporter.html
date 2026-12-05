@@ -7034,7 +7034,7 @@ function printDonneesFlyer(cfg, sections) {
   // Photo propre au flyer (cfg.photosFlyer) sinon celle du site ; cat = catégorie, pour la placer sous elle
   const phFlyer = cfg.photosFlyer || {};
   const lienPhoto = p => { try { return new URL(p, location.href).href; } catch(e) { return p; } };
-  const phBase = it => (cfg.source === 'emporter' && it.photoEmporter) || it.photo; // 04/12/2026 : photo à emporter
+  const phBase = it => { const p = (cfg.source === 'emporter' && it.photoEmporter) || it.photo; return p && !/^(https?:|data:)/i.test(p) ? lienPhoto(p) : p; }; // 04/12/2026 : photo à emporter ; 05/12 : photo du site (img/…) → lien complet pour la page d'impression
   const cadDe = id => { const c = (cfg.cadrages || {})[id]; return c ? {x: +c.x || 50, y: +c.y || 50, z: Math.min(3, Math.max(1, +c.z || 1))} : null; };
   const photoDe = it => ({id: it.id, nom: printNettoie((it.name && it.name.fr) || ''), cat: (cfg.photoPlace || {})[it.id] || it.cat, fixe: !!(cfg.photoPlace || {})[it.id], cad: cadDe(it.id),
                           photo: phFlyer[it.id] ? lienPhoto(phFlyer[it.id]) : cld(phBase(it), 900)});
