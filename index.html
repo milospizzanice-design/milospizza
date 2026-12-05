@@ -1930,6 +1930,14 @@ document.addEventListener('visibilitychange', () => {
 setTimeout(() => { try { rgVerifierVersionPage(); } catch(e) {} }, 4000);
 (function rgNettoyerUrl(){ try { const u = new URL(location.href); if (u.searchParams.has('v')) { u.searchParams.delete('v'); history.replaceState(history.state, document.title, u.pathname + (u.search || '') + u.hash); } } catch(e) {} })();
 
+// 05/12/2026 : carte à publier = la carte de cette page, enregistrée juste avant (l'enregistrement fusionne les
+// modifications faites ailleurs). Relire le brouillon sur GitHub pouvait renvoyer une version vieille de quelques
+// secondes (cache de GitHub) : le 04/12 à 23 h 39, la publication a ainsi mis en ligne un brouillon incomplet.
+async function rgCarteAPublier(){
+  const r = await saveKeyToGithub(DRAFT_FILE, {cats, items, upsells});
+  if (!(r && r.content && r.content.sha)) return null;
+  return copieProfonde(menuBases[DRAFT_FILE] || {cats, items, upsells});
+}
 async function saveKeyToGithubBrut(filename, data, depuisLaPage) {
   let enc;
   try { enc = encoderPourGithub(data); }
@@ -9413,6 +9421,10 @@ async function brouillonAbsent(filename) {
 
 async function publishDraft() {
   await tradAvantPublication(); // traductions à jour avant de publier (02/11/2026)
+  // 05/12/2026 : on attend la fin des enregistrements en cours ; s'il reste des modifications non enregistrées,
+  // on ne publie pas (sinon le site en ligne n'aurait pas ces modifications).
+  try { await Promise.all(Object.values(rgFileEnreg).map(p => p.catch(() => {}))); } catch(e) {}
+  if (Object.keys(rgEnreg.echecs).length) { showToast('❌ Publication impossible : des modifications ne sont pas encore enregistrées (bandeau rouge). Réessayez dans un instant.'); return; }
   const btns = document.querySelectorAll('.publish-btn');
   btns.forEach(b => { b.disabled = true; b.style.opacity = '0.6'; });
   const barBtn = document.querySelector('.draft-bar .publish-btn');
@@ -9451,7 +9463,7 @@ async function publishDraft() {
           // modifié en mode brouillon) n'est PAS une erreur : il n'y a rien à publier pour ce fichier,
           // la version en ligne reste telle quelle.
           if (await brouillonAbsent(src)) { results.push({dest, ok:true, skipped:true}); continue; }
-          const data = await loadKeyFromGithub(src);
+          const data = src === DRAFT_FILE ? await rgCarteAPublier() : await loadKeyFromGithub(src);
           if (!data) { results.push({dest, ok:false, reason:'lecture du brouillon impossible'}); continue; }
           const enLigne = await loadKeyFromGithub(dest);
           if (enLigne && JSON.stringify(enLigne) === JSON.stringify(data)) {
